@@ -121,6 +121,28 @@ canvas{display:block;width:100%}
 /* network */
 #netwrap{position:relative;flex:1;min-height:0;background:radial-gradient(ellipse at 30% 50%,#0a1a2e 0%,transparent 55%),radial-gradient(ellipse at 72% 50%,#0f1530 0%,transparent 55%),#03060b}
 #net{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+/* v7.2 score flow diagram */
+#pSF .pb{padding:8px 6px}
+.au-quick{display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap;margin:-2px 0 8px;font:11px var(--f-num)}.au-quick .lb{color:var(--tx2)}.au-quick .seg button{padding:4px 10px;font-size:11px}.au-quick .seg button[aria-pressed="true"]{color:var(--bg);background:var(--cy);font-weight:600}.au-quick .note{flex-basis:100%;color:var(--mu)}
+/* v7.2: Safety limits / Market mood boxes: labels keep their width and long values wrap, so the box never scrolls sideways */
+#au-caps,#au-mood{min-width:0;overflow-wrap:anywhere}
+#au-caps .kv{grid-template-columns:minmax(112px,42%) minmax(0,1fr);row-gap:3px}
+#au-caps .kv dt{white-space:normal}#au-caps .kv dd{white-space:normal;overflow-wrap:anywhere}
+/* boxes keep their own height: Safety limits spans two rows on the right, Market mood and Trading key stack on the left (no empty block) */
+.au-grid:has(#au-caps){align-items:start}
+@media (min-width:600px){.au-grid:has(#au-caps){grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto 1fr}
+  .au-grid:has(#au-caps)>.fbox:has(#au-mood){grid-column:1;grid-row:1}
+  .au-grid:has(#au-caps)>.fbox:has(#au-caps){grid-column:2;grid-row:1/span 2}
+  .au-grid:has(#au-caps)>.fbox:not(:has(#au-caps)):not(:has(#au-mood)){grid-column:1}}
+.sf-wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;align-items:flex-start}
+.sf-svg{width:100%;max-width:440px;height:auto;display:block}
+.sf-side{flex:1 1 260px;max-width:420px;font:11px/1.55 var(--f-num);color:var(--tx2)}
+.sf-side b{color:var(--tx)}.sf-side .k{display:inline-block;width:10px;height:10px;margin-right:5px;vertical-align:-1px;border-radius:2px}
+.sf-note{font:11px/1.5 var(--f-num);color:var(--am);padding:10px;border:1px dashed var(--ln2);text-align:center}
+.sf-flow{stroke-dasharray:3 5;animation:sfmove 1s linear infinite}
+@keyframes sfmove{to{stroke-dashoffset:-16}}
+@media (prefers-reduced-motion:reduce){.sf-flow{animation:none;stroke-dasharray:none}}
+#pSF .seg button[aria-pressed="true"]{color:var(--tx);background:var(--p3)}
 .tip{position:fixed;z-index:50;pointer-events:none;background:#060b14f2;border:1px solid var(--ln3);padding:5px 7px;font:10.5px/1.45 var(--f-num);color:var(--tx);min-width:170px;box-shadow:0 0 14px #000a;display:none}
 .tip b{color:var(--cy)}
 .legend{position:absolute;left:8px;bottom:6px;font:9.5px/1.5 var(--f-num);color:var(--mu);background:#03060bcc;padding:3px 6px;border:1px solid var(--ln);max-width:62%}
@@ -672,6 +694,15 @@ table.chain td.itm{background:#0b1524}
     </section>
   </div>
 
+  <div class="row" style="grid-template-columns:minmax(0,1fr)">
+    <section class="pn" id="pSF">
+      <div class="ph"><h2>Score flow</h2><span class="sub" id="pSF-sub">tap a coin in the network, or pick one here</span><span class="sp"></span>
+        <select class="s" id="sf-sym" aria-label="Coin for the score flow"></select>
+        <div class="seg" id="sf-eng" role="group" aria-label="Strategy shown"><button type="button" data-v="scan" aria-pressed="true">360 score</button><button type="button" data-v="donchian" aria-pressed="false">M16</button></div></div>
+      <div class="pb" id="sf-body"></div>
+    </section>
+  </div>
+
   <div class="row r3">
     <section class="pn" id="pG">
       <div class="ph"><h2>Tape · Journal</h2>
@@ -767,19 +798,41 @@ const SESS=1440;
 /* v6: own storage namespace "cx6:" (v5 used "cxt:"). Writes never touch v5's keys, so a v5 bot running in another tab keeps its journal and
    limits. Settings-type keys are read from v5 once if v6 has none yet; journals, high-water marks, risk latches and backtests start empty. */
 const STORE_IMPORT=["cfg","mode","view","sel","acctKind","alerts"];
+/* v7.2: memory on disk. When the page is served by serve_cx.py on this computer, every saved value also goes to
+   cx_data\state.json, and at startup anything the browser is missing (or holds an older copy of) is restored from it,
+   so clearing browser storage or a new browser profile no longer erases trades and settings. Elsewhere (GitHub Pages,
+   file://) DISK is null and nothing changes. Values carry a save time; the newer copy always wins. */
+const DISK=(()=>{if(!/^(localhost|127\.0\.0\.1)$/.test(location.hostname))return null;
+  let state=null;try{const x=new XMLHttpRequest();x.open("GET","/api/state",false);x.send();if(x.status===200){const j=JSON.parse(x.responseText);if(j&&j.ok)state=j.state||{};}}catch(e){}
+  if(!state)return null;
+  let meta={};try{meta=JSON.parse(localStorage.getItem("cx6:__meta")||"{}")||{};}catch(e){}
+  let restored=0;const pend={};
+  Object.entries(state).forEach(([k,e])=>{try{if(!e||!("v" in e))return;if(localStorage.getItem("cx6:"+k)===null||(+e.t||0)>(+meta[k]||0)){localStorage.setItem("cx6:"+k,JSON.stringify(e.v));meta[k]=+e.t||0;restored++;}}catch(x){}});
+  /* first run with this server: copy what the browser already has to disk */
+  for(let i=0;i<localStorage.length;i++){const lk=localStorage.key(i);if(!lk||!lk.startsWith("cx6:")||lk==="cx6:__meta")continue;const k=lk.slice(4);if(!(k in state)){try{const t=+meta[k]||Date.now();meta[k]=t;pend[k]={v:JSON.parse(localStorage.getItem(lk)),t};}catch(x){}}}
+  try{localStorage.setItem("cx6:__meta",JSON.stringify(meta));}catch(e){}
+  let tm=null,lastOk=null,lastErr=null;
+  const flush=keep=>{if(tm){clearTimeout(tm);tm=null;}const body={};Object.keys(pend).forEach(k=>{body[k]=pend[k];delete pend[k];});if(!Object.keys(body).length)return;
+    const s=JSON.stringify(body);fetch("/api/state",{method:"POST",headers:{"Content-Type":"application/json"},body:s,keepalive:!!keep&&s.length<60000})
+      .then(r=>r.json()).then(j=>{if(j&&j.ok){lastOk=Date.now();lastErr=null;}else lastErr=(j&&j.why)||"error";})
+      .catch(e=>{lastErr=e.message||"offline";Object.keys(body).forEach(k=>{if(!pend[k]||pend[k].t<body[k].t)pend[k]=body[k];});if(!tm)tm=setTimeout(()=>flush(),10000);});};
+  window.addEventListener("pagehide",()=>flush(true));
+  if(Object.keys(pend).length)tm=setTimeout(()=>flush(),1500);
+  return {restored,keys:Object.keys(state).length,queue(k,v){const t=Date.now();meta[k]=t;try{localStorage.setItem("cx6:__meta",JSON.stringify(meta));}catch(e){}pend[k]={v,t};if(!tm)tm=setTimeout(()=>flush(),1500);},
+    get lastOk(){return lastOk},get lastErr(){return lastErr}};})();
 const store={get(k,d){try{let v=localStorage.getItem("cx6:"+k);if(v===null&&STORE_IMPORT.includes(k))v=localStorage.getItem("cxt:"+k);return v===null?d:JSON.parse(v)}catch(e){return d}},
-  set(k,v){try{localStorage.setItem("cx6:"+k,JSON.stringify(v))}catch(e){}}};
+  set(k,v){try{localStorage.setItem("cx6:"+k,JSON.stringify(v))}catch(e){}if(DISK)DISK.queue(k,v);}};
 const DEF={ver:1,ex:"binance",auto:30,
   binRest:"https://api.binance.com",binWs:"wss://stream.binance.com:9443",binFut:"https://fapi.binance.com",useFut:true,
   deltaRest:"https://api.india.delta.exchange",acctProxy:"",deltaWs:"wss://socket.india.delta.exchange",deribit:"https://www.deribit.com",useDvol:true,
   symMap:"",universe:DEFAULT_UNI,wBasis:"volume",wCap:30,bridge:"ETH",events:DEFAULT_EV,bigUsd:250000,printUsd:25000,
   macro:{supBTC:0,resBTC:0,supETH:0,resETH:0,asof:"not set"},acctFx:0,costSrc:"Delta India product API (18 Oct 2026): perpetual taker 0.05%, maker 0.02%, + 18% GST on fees; Binance 0.10% spot / 0.05% USD-M taker; Deribit 0.03% capped at 12.5%; Delta options 0.01% capped at 3.5%. Check your own fee tier",costDate:"2026-10-18",
-  risk:{capital:10000,riskSpot:1,riskPerp:1,riskOpt:1,maxDailyLossPct:3,maxOpen:3,maxExposurePct:500,maxTrades:20,maxPremiumPct:5,highVolSize:50,maxPerSector:2,maxDrawdownPct:10},
+  risk:{capital:10000,riskSpot:1,riskPerp:1,riskOpt:1,maxDailyLossPct:3,maxOpen:0,maxExposurePct:500,maxTrades:0,maxPremiumPct:5,highVolSize:50,maxPerSector:0,maxDrawdownPct:10,maxPosPct:100},
   cost:{spotBps:10,perpBps:5,fundBps:1,optPct:0.03,optCapPct:12.5,dOptPct:0.01,dOptCapPct:3.5,gst:18,tdsPct:0,slipBps:5}, /* v6: GST 18% (Delta India); Delta product API 18 Oct 2026: taker 0.05%, maker 0.02% */
   opt:{ctBTC:0.01,ctETH:0.1,r:0,q:0,modelIv:0,expUtc:"08:00",maxChainAge:120,maxSpreadPct:10,minOI:1,minVol:0,chainUrl:"",chainCsv:""},
-  sig:{orMin:60,tf:5,rsMin:1,rvMin:1.5,rMult:2,minStopPct:0.3,maxStopPct:3,cutoff:"20:00",exitBy:"23:45",staleWs:15,staleRest:90,minCov:80,maxSkewSec:60,maxSpreadBps:10,eventWin:15,breadthHi:1.5,breadthLo:0.67,volLo:35,volHi:75,
-    /* v5 360° scanner */ strat:"scan",scanMin:52,scanLook:4,atrN:14,atrK:1.8,lockMult:3.0,lockBuf:0.04,giveBack:35,fadeEma:9,timeStop:30,maxHold:180,cooldown:15,lossCool:2,coolMin:30,
-    moodTh:1,moodBrHi:56,moodBrLo:44,volPause:3.8,minQv:1500000,scanWarm:15,scanBtc:1,scanTopN:30,wMom:35,wVol:20,wFlow:10,wBook:5,wBrk:20,wFund:10,
+  sig:{orMin:60,tf:5,rsMin:1,rvMin:1.5,rMult:2,minStopPct:0.6,maxStopPct:3,cutoff:"20:00",exitBy:"23:45",staleWs:15,staleRest:90,minCov:80,maxSkewSec:60,maxSpreadBps:10,eventWin:15,breadthHi:1.5,breadthLo:0.67,volLo:35,volHi:75,
+    /* v5 360° scanner */ strat:"scan",scanMin:52,scanLook:4,atrN:14,atrK:1.8,lockMult:3.0,lockBuf:0.04,giveBack:35,fadeEma:9,takeProfit:1,timeStop:30,maxHold:180,cooldown:15,reCool:30,lossCool:0,coolMin:30,
+    moodTh:1,moodBrHi:56,moodBrLo:44,volPause:3.8,minQv:1500000,scanWarm:15,scanBtc:1,scanTopN:30,wMom:35,wVol:20,wFlow:10,wBook:5,wBrk:20,wFund:10,wTrend:0,chopMax:0,
     /* v6 entry safety (profit-tuned for 5m horizon) */ scanTf:5,chaseZ:2.8,edgeMult:1.8,liqSafety:55,mmrPct:0.5,fundWin:10,fundMin:0.00015,maxPerCoinDay:3,
     /* v7 4h Donchian breakout (CXVAL live engine) */ donN:55,donStopK:2.0,donTrailK:5.0,loose:0},
   /* v5 auto-trading: paper by default; testnet/live need the local trade helper and a trading key held in memory */
@@ -827,6 +880,8 @@ function ut(ms){const d=new Date(ms);return {y:d.getUTCFullYear(),mo:d.getUTCMon
 function utMs(day,mins){const [y,mo,d]=day.split("-").map(Number);return Date.UTC(y,mo-1,d,0,0,0)+mins*60000;}
 const hhmm=m=>String(Math.floor(m/60)%24).padStart(2,"0")+":"+String(Math.floor(m%60)).padStart(2,"0");
 const tstr=ms=>{if(!ms)return "—";const p=ut(ms);return String(p.h).padStart(2,"0")+":"+String(p.mi).padStart(2,"0")+":"+String(p.s).padStart(2,"0");};
+const istT=ms=>{if(!ms)return "—";const d=new Date(ms+19800000);return [d.getUTCHours(),d.getUTCMinutes(),d.getUTCSeconds()].map(x=>String(x).padStart(2,"0")).join(":");}; /* v7.2: IST clock */
+const istDT=ms=>{if(!ms)return "—";const d=new Date(ms+19800000);return String(d.getUTCDate()).padStart(2,"0")+"-"+String(d.getUTCMonth()+1).padStart(2,"0")+" "+String(d.getUTCHours()).padStart(2,"0")+":"+String(d.getUTCMinutes()).padStart(2,"0");}; /* DD-MM HH:MM IST */
 const istStr=ms=>{const d=new Date(ms+19800000);return String(d.getUTCHours()).padStart(2,"0")+":"+String(d.getUTCMinutes()).padStart(2,"0");};
 const toMin=s=>{const m=/^(\d{1,2}):(\d{2})$/.exec(String(s||"").trim());return m?+m[1]*60+ +m[2]:null;};
 const ageStr=s=>s==null?"—":s<60?Math.round(s)+"s":s<3600?Math.round(s/60)+"m":s<86400?Math.round(s/3600)+"h":Math.round(s/86400)+"d";
@@ -925,7 +980,15 @@ function ingest(key,isIx,d,src){
      source time when there is one, otherwise the receipt (live) or simulated clock. Only srcTs can make a live quote fresh (see fresh()). */
   const srcTs=d.ts>0?d.ts:null,rx=Date.now(),ts=srcTs||(src==="rest"||src==="ws"?rx:now());const prevLtp=q.ltp;
   /* never let an older update replace a newer one (e.g. a slow REST poll arriving after a stream tick) */
-  if(d.ltp>0&&(srcTs&&q.srcTs&&srcTs<q.srcTs-1000||!srcTs&&q.ts&&ts<q.ts-1000)){feedState.ooo=(feedState.ooo||0)+1;feedState.oooLast={sym:key,src,lagS:(q.ts-ts)/1000};return;}
+  /* v7.2: an older update never replaces a newer price, but its other fields (book, funding, mark, OI) are still kept: Delta's 1-minute candle
+     often carries a newer trade time than the ticker that follows it, and dropping the whole ticker threw away fresh book and funding data.
+     It counts as out-of-order only when it is more than one stream stale-limit behind (a real late or replayed message), not a 1-3 s overlap. */
+  const lt=q._lt||(q._lt={}),prevSame=lt[src];if(srcTs&&d.ltp>0)lt[src]=Math.max(prevSame||0,srcTs);
+  if(d.ltp>0&&(srcTs&&q.srcTs&&srcTs<q.srcTs-1000||!srcTs&&q.ts&&ts<q.ts-1000)){const lagMs=(srcTs&&q.srcTs?q.srcTs-srcTs:q.ts-ts);
+    /* warn only for a real ordering fault: a REST reply that lands after newer stream data, or one channel going backwards in time.
+       A quiet coin's ticker being older than its last trade (from the candle channel) is normal and not counted. */
+    if(lagMs>cfg.sig.staleWs*1000&&(src==="rest"||prevSame&&srcTs&&srcTs<prevSame-1000)){feedState.ooo=(feedState.ooo||0)+1;feedState.oooLast={sym:key,src,lagS:lagMs/1000};}
+    if(d.bid==null&&d.fund==null&&d.mark==null&&d.oi==null)return;d=Object.assign({},d,{ltp:undefined,noBar:true});}
   if(d.prev>0)q.prev=d.prev;if(d.open>0)q.open=d.open;if(d.high>0)q.high=d.high;if(d.low>0)q.low=d.low;
   if(d.avgVol>0)q.avgVol=d.avgVol;if(d.qv24>0)q.qv24=d.qv24;if(d.vwap>0){q.vwap=d.vwap;q.vwapSrc=src==="sim"?"sim":"provider";}
   if(d.fund!=null){q.fund=d.fund;q.fundTs=d.fundTs>0?d.fundTs:srcTs;}if(d.oi!=null)q.oi=d.oi;if(d.mark>0)q.mark=d.mark;
@@ -961,16 +1024,18 @@ function pushHx(q){if(q.ts==null)return;const h=q._hx||(q._hx=[]);const s={ts:q.
 function ingestBar(key,b,src,ts,backfill){if(btActive){feedState.btDrop=(feedState.btDrop||0)+1;return;}const q=inst[key];if(!q)return;const p=ut(b.t),day=p.day,m=p.m;
   let B=bars[key];
   if(B&&B.day>day)return; /* older session */
-  if(!B||B.day<day){if(B&&B.list.length&&!backfill){q.prev=B.list[B.list.length-1].c;pushTape({t:b.t,sym:key,kind:"sys",txt:"New UTC session: previous close "+fmt(q.prev)});}
+  if(!B||B.day<day){if(B&&B.list.length)prevBars[key]={day:B.day,list:B.list.slice(-300).map(x=>Object.assign({},x,{m:x.m-1440,closed:true}))};if(B&&B.list.length&&!backfill){q.prev=B.list[B.list.length-1].c;pushTape({t:b.t,sym:key,kind:"sys",txt:"New UTC session: previous close "+fmt(q.prev)});}
     B=bars[key]={day,base:1,list:[],src};resetSession(q);}
   const L=B.list;let i=L.length-1;while(i>=0&&L[i].m>m)i--;
-  const nb={m,o:b.o,h:b.h,l:b.l,c:b.c,v:b.v,tb:b.tb};
-  if(i>=0&&L[i].m===m)L[i]=nb;
-  else{const last=L[L.length-1];L.splice(i+1,0,nb);if(!backfill&&last&&last.m<m)onBarClose(key,false,last,1);}
+  const nb={m,o:b.o,h:b.h,l:b.l,c:b.c,v:b.v,tb:b.tb};if(backfill&&utMs(day,m+1)<=Date.now())nb.closed=true; /* v7.2: finished history bars never fire a late decision */
+  if(i>=0&&L[i].m===m){nb.closed=L[i].closed;L[i]=nb;} /* a late update for a bar already closed on the clock (or a zero-trade minute) refreshes its data only */
+  else{const last=L[L.length-1];L.splice(i+1,0,nb);if(!backfill&&last&&last.m<m&&!last.closed){last.closed=true;onBarClose(key,false,last,1);}}
   let hi=-Infinity,lo=Infinity,v=0,tb=0,hasTb=true;L.forEach(x=>{if(x.h>hi)hi=x.h;if(x.l<lo)lo=x.l;v+=x.v;if(x.tb==null)hasTb=false;else tb+=x.tb;});
   q.open=L[0].m<=1?L[0].o:q.open;q.high=hi;q.low=lo;q.vol=v;
   if(hasTb){q.flow.buy=tb;q.flow.sell=Math.max(0,v-tb);q.flow.cls="exchange (taker side)";}
-  if(L[L.length-1].m===m){q.ltp=b.c;q.srcTs=ts>0?ts:null;q.ts=ts||Date.now();q.rx=Date.now();q.src=src;} /* v4: ts here is always an exchange time (event or candle time) or null */
+  /* v4: ts here is always an exchange time (event or candle time) or null. v7.2: Delta stamps a 1-minute candle with its last trade time, which
+     for a quiet coin can be a minute or more old; it must never move a fresher ticker price (and its time) backwards, or the coin shows STALE. */
+  if(L[L.length-1].m===m&&!(q.srcTs&&ts>0&&ts<q.srcTs)&&!(q.srcTs&&!(ts>0))){q.ltp=b.c;q.srcTs=ts>0?ts:null;q.ts=ts||Date.now();q.rx=Date.now();q.src=src;}
   pushHx(q);
   if(!backfill&&scanOpen[key]&&L[L.length-1].m===m)scanTick(key,b.c); /* v5 */
   if(!backfill){checkAlerts(key,q);if((ts||0)-lastBasket>=5000)basketTick(ts||Date.now());}
@@ -1038,7 +1103,7 @@ function schedulePlay(){if(playTimer)clearInterval(playTimer);playTimer=null;if(
   setText($("btn-play"),playing?"Pause":"Play");}
 function stopPlay(){if(playTimer)clearInterval(playTimer);playTimer=null;playing=false;setText($("btn-play"),"Play");}
 function resetQuotes(){Object.values(inst).forEach(r=>Object.assign(r,blankQ()));Object.values(IX).forEach(r=>Object.assign(r,blankQ()));
-  Object.keys(bars).forEach(k=>delete bars[k]);tape.length=0;breadthHist.length=0;triggers.clear();sigLog.length=0;timing=null;lastBasket=0;scanReset();}
+  Object.keys(bars).forEach(k=>delete bars[k]);tape.length=0;breadthHist.length=0;triggers.clear();sigLog.length=0;timing=null;lastBasket=0;scanReset();donRestore();}
 
 /* ---- historical file (replay + backtest) ---- */
 /* JSON {"bars":{"BTCUSDT":[["2026-10-09 00:00",o,h,l,c,v],...]},"prev":{"BTC":123}} or CSV: symbol,datetime,open,high,low,close,volume (UTC; datetime may be epoch ms). */
@@ -1192,7 +1257,7 @@ function specOf(type,base){const ex=cfg.ex,q=inst[base];
   const s=SPEC[ex+"|"+type+"|"+base];if(s&&s.step>0)return Object.assign({exact:true},s);
   return null;}
 function ctVal(base){const p=DLT.products&&DLT.products[inst[base].exSym];const v=p&&+p.contract_value;return v>0?v:1;}
-function applyDeltaTicker(b,x,src){const q=inst[b];if(!q)return;const cv=ctVal(b),Q=x.quotes||{};let ts=x.timestamp?Math.floor(+x.timestamp/1000):null;if(MOBILE_PAPER&&src==="ws"){const rx=Date.now();ts=ts?Math.max(ts,rx-2000):rx;} /* mobile */ /* v4: no receipt-time fallback */
+function applyDeltaTicker(b,x,src){const q=inst[b];if(!q)return;const cv=ctVal(b),Q=x.quotes||{};const ts=x.timestamp?Math.floor(+x.timestamp/1000):null; /* v4: no receipt-time fallback. v7.2: the mobile re-dating to receipt time was removed; Delta sends a ticker every ~5 s with under 3 s lag, well inside the 15 s stream limit */
   const d={ts};if(+x.close>0)d.ltp=+x.close;if(+Q.best_bid>0){d.bid=+Q.best_bid;d.ask=+Q.best_ask;d.bidQ=(+Q.bid_size||0)*cv;d.askQ=(+Q.ask_size||0)*cv;}
   if(x.funding_rate!=null&&x.funding_rate!=="")d.fund=+x.funding_rate/100;if(x.oi!=null)d.oi=+x.oi;if(+x.mark_price>0)d.mark=+x.mark_price;if(+x.turnover_usd>0)d.qv24=+x.turnover_usd;
   /* price and quote only: bars and volume come from candles, so ticks are not turned into bars here */
@@ -1202,7 +1267,10 @@ function applyDeltaTicker(b,x,src){const q=inst[b];if(!q)return;const cv=ctVal(b
    never understated). Receipt time is never used. */
 /* v4: called after every await in a live request; a backtest that started meanwhile owns the state, so the result is discarded */
 function liveGuard(){if(btActive)throw new Error("A backtest started while this request was in flight: result discarded");}
-function candleTs(k,rx){const T=k.T?k.T+1:k.t+60000;return T<=rx?T:k.t;}
+/* v7.2: Delta's candle endpoint can return a candle that starts after the local clock (seen 30 s ahead); its open time is then not a valid
+   lower bound, and a future source time made the quote "not fresh" and every later ticker look out of order. A future time is never used. */
+function candleTs(k,rx){const T=k.T?k.T+1:k.t+60000;return T<=rx?T:k.t<=rx?k.t:null;}
+const notFuture=(k,rx)=>k.t<=rx+5000;
 /* backfill: daily candles (previous close, previous-day high/low, 20-day average volume) + today's 1-minute candles since 00:00 UTC */
 async function backfill(){const ex=cfg.ex,map=exMap(ex),syms=Object.keys(inst),day=ut(Date.now()).day,start=utMs(day,0),missing=[];let done=0;
   if(ex==="binance"){try{feedState.clockSkew=await BIN.time();}catch(e){}
@@ -1219,7 +1287,7 @@ async function backfill(){const ex=cfg.ex,map=exMap(ex),syms=Object.keys(inst),d
       else{const cv=ctVal(b);D=(await DLT.candles(q.exSym,"1d",start-23*864e5,start)).map(k=>Object.assign(k,{v:k.v*cv}));M=(await DLT.candles(q.exSym,"1m",start,Date.now()+60000)).map(k=>Object.assign(k,{v:k.v*cv}));}
       liveGuard();const past=D.filter(k=>k.t<start);const pd=past[past.length-1];
       if(pd){q.prev=pd.c;q.pdh=pd.h;q.pdl=pd.l;}const pv=past.slice(-20).map(k=>k.v);q.avgVol=pv.length>=3?pv.reduce((a,c)=>a+c,0)/pv.length:null;
-      if(btActive)return;const rx=Date.now();M.filter(k=>k.t>=start).forEach(k=>ingestBar(b,k,"rest",candleTs(k,rx),true));
+      if(btActive)return;const rx=Date.now();M.filter(k=>k.t>=start&&notFuture(k,rx)).forEach(k=>ingestBar(b,k,"rest",candleTs(k,rx),true));
       done++;setStatusNote("Backfilling "+done+"/"+live.length+" · "+b);}
     catch(e){missing.push(b+" ("+friendly(e).slice(0,60)+")");}});
   rebuildBaskets();computeTiming();
@@ -1236,14 +1304,17 @@ async function refreshRest(){
           try{const M=await BIN.minutes(b,last);if(btActive)return;const rx=Date.now();M.forEach(k=>ingestBar(b,k,"rest",candleTs(k,rx),false));const x=bk[q.exSym];if(x)ingest(b,false,{bid:+x.bidPrice,ask:+x.askPrice,bidQ:+x.bidQty,askQ:+x.askQty,ts:null},"rest");got++;}catch(e){}});}
       else{const tk=await DLT.tickers();liveGuard();
         await pool(syms,3,async b=>{const q=inst[b],B=bars[b],cv=ctVal(b);const last=B&&B.list.length?utMs(B.day,B.list[B.list.length-1].m):utMs(ut(Date.now()).day,0);
-          try{const M=await DLT.candles(q.exSym,"1m",last,Date.now()+60000);if(btActive)return;const rx=Date.now();M.forEach(k=>ingestBar(b,Object.assign(k,{v:k.v*cv}),"rest",candleTs(k,rx),false));const x=tk[q.exSym];if(x)applyDeltaTicker(b,x,"rest");got++;}catch(e){}});}
+          try{const M=await DLT.candles(q.exSym,"1m",last,Date.now()+60000);if(btActive)return;const rx=Date.now();M.filter(k=>notFuture(k,rx)).forEach(k=>ingestBar(b,Object.assign(k,{v:k.v*cv}),"rest",candleTs(k,rx),false));const x=tk[q.exSym];if(x)applyDeltaTicker(b,x,"rest");got++;}catch(e){}});}
       setStatusNote("REST update: "+got+" of "+syms.length+" coins at "+tstr(Date.now())+" UTC");}
     lastRest=Date.now();await pollDeriv();}
   catch(e){feedState.err=friendly(e);sysMsg("Exchange request failed: "+friendly(e),"risk");}
   finally{restBusy=false;$("btn-fetch").disabled=false;dirty.all=true;}}
 async function pollDeriv(){if(mode!=="live"||btActive)return;
   try{if(cfg.ex==="binance"&&cfg.useFut){const n=await BIN.deriv();deriv={at:Date.now(),src:"Binance USDⓈ-M premium index",err:null,n};}
-    else if(cfg.ex==="delta"&&!feedState.connected){const tk=await DLT.tickers();liveGuard();let n=0;Object.keys(inst).forEach(b=>{const x=tk[inst[b].exSym];if(x){applyDeltaTicker(b,x,"rest");n++;}});deriv={at:Date.now(),src:"Delta tickers",err:null,n};}
+    else if(cfg.ex==="delta"&&!feedState.connected){const tk=await DLT.tickers();liveGuard();let n=0;
+      /* v7.2: the stream opened while this REST request was in flight (it is fired at connect time): its tickers are fresher, so this reply is dropped */
+      if(feedState.connected)deriv={at:Date.now(),src:"Delta ticker stream",err:null};
+      else{Object.keys(inst).forEach(b=>{const x=tk[inst[b].exSym];if(x){applyDeltaTicker(b,x,"rest");n++;}});deriv={at:Date.now(),src:"Delta tickers",err:null,n};}}
     else if(cfg.ex==="delta")deriv={at:Date.now(),src:"Delta ticker stream",err:null};}
   catch(e){deriv.err=friendly(e);}
   if(cfg.useDvol){try{const end=Date.now();const j=await getJSON(cfg.deribit+"/api/v2/public/get_volatility_index_data?currency=BTC&resolution=60&start_timestamp="+(end-3600e3)+"&end_timestamp="+end);
@@ -1274,8 +1345,16 @@ function openWs(){if(wsRetry){clearTimeout(wsRetry);wsRetry=null;}
     if(ex==="delta"){wsSel=selected;ws.send(JSON.stringify({type:"subscribe",payload:{channels:[{name:"v2/ticker",symbols:syms},{name:"candlestick_1m",symbols:syms},{name:"l2_orderbook",symbols:selStreams(selected)},{name:"all_trades",symbols:selStreams(selected)}]}}));
       try{ws.send(JSON.stringify({type:"enable_heartbeat"}));}catch(e){}}
     sysMsg((ex==="binance"?"Binance":"Delta")+" stream connected: "+syms.length+" coins (1-min candles + top of book), depth and trades for "+selected,"sys");setText($("btn-feed"),"Disconnect stream");
-    if(wsWatch)clearInterval(wsWatch);wsWatch=setInterval(()=>{if(feedState.connected&&Date.now()-feedState.lastMsg>10000){feedState.err="No data or heartbeat for "+Math.round((Date.now()-feedState.lastMsg)/1000)+"s";dirty.data=true;}},2000);dirty.all=true;};
-  ws.onmessage=e=>{feedState.lastMsg=Date.now();feedState.msgCount++;let j;try{j=JSON.parse(e.data);}catch(x){return;}
+    feedState.lastTick=Date.now();feedState.tickResub=null;
+    if(wsWatch)clearInterval(wsWatch);wsWatch=setInterval(()=>{if(feedState.connected&&Date.now()-feedState.lastMsg>10000){feedState.err="No data or heartbeat for "+Math.round((Date.now()-feedState.lastMsg)/1000)+"s";dirty.data=true;}
+      /* v7.2: Delta can stop the v2/ticker channel while candles and heartbeats keep the socket alive (seen with several sockets open from one
+         device), so every quote went STALE with no error. Silent for one stale limit: resubscribe that channel; still silent 15 s later: reconnect. */
+      if(ex==="delta"&&feedState.connected&&ws&&ws.readyState===1&&!btActive){const quiet=Date.now()-(feedState.lastTick||0),lim=Math.max(5,+cfg.sig.staleWs||15)*1000;
+        if(quiet>lim&&!feedState.tickResub){feedState.tickResub=Date.now();const sy=Object.keys(inst).filter(b=>!inst[b].missing).map(b=>inst[b].exSym);
+          try{ws.send(JSON.stringify({type:"unsubscribe",payload:{channels:[{name:"v2/ticker",symbols:sy}]}}));ws.send(JSON.stringify({type:"subscribe",payload:{channels:[{name:"v2/ticker",symbols:sy}]}}));}catch(e){}
+          sysMsg("Delta ticker channel silent for "+Math.round(quiet/1000)+"s: resubscribed","risk");}
+        else if(feedState.tickResub&&Date.now()-feedState.tickResub>15000){feedState.tickResub=null;sysMsg("Delta ticker channel still silent: reconnecting the stream","risk");try{ws.close(4001,"ticker channel silent");}catch(e){}}}},2000);dirty.all=true;};
+  ws.onmessage=e=>{feedState.lastMsg=Date.now();feedState.msgCount++;if(feedState.err&&/^No data or heartbeat/.test(feedState.err)){feedState.err=null;dirty.data=true;} /* v7.2: the "no data" warning clears as soon as data flows again (it used to stay up for good) */let j;try{j=JSON.parse(e.data);}catch(x){return;}
     try{if(ex==="binance")onBinance(j,map);else onDelta(j,map);}catch(x){feedState.err="Parse error: "+x.message;}};
   ws.onerror=()=>{feedState.err="Stream error (blocked region, wrong URL or network)";dirty.data=true;};
   ws.onclose=ev=>{feedState.connected=false;ws=null;clearInterval(wsWatch);setText($("btn-feed"),"Connect stream");
@@ -1291,7 +1370,7 @@ function onBinance(j,map){if(btActive){feedState.btDrop=(feedState.btDrop||0)+1;
   if(/@depth10/.test(st)){const s=st.split("@")[0].toUpperCase();const b=map[s];if(!b)return;const q=inst[b];
     q.depth={bids:(d.bids||[]).slice(0,10).map(x=>({p:+x[0],q:+x[1]})),asks:(d.asks||[]).slice(0,10).map(x=>({p:+x[0],q:+x[1]}))};q.depthTs=null;q.depthRx=Date.now();dirty.data=true;}}
 function onDelta(j,map){if(btActive){feedState.btDrop=(feedState.btDrop||0)+1;return;}const t=j.type;if(!t||t==="heartbeat"||t==="subscriptions")return;const b=map[j.symbol];
-  if(t==="v2/ticker"){if(b)applyDeltaTicker(b,j,"ws");return;}
+  if(t==="v2/ticker"){feedState.lastTick=Date.now();feedState.tickResub=null;if(b)applyDeltaTicker(b,j,"ws");return;}
   if(/^candlestick_/.test(t)){if(!b)return;const st=+j.candle_start_time;const tms=st>1e14?Math.floor(st/1000):st>1e11?st:st*1000;const cv=ctVal(b);
     ingestBar(b,{t:tms,o:+j.open,h:+j.high,l:+j.low,c:+j.close,v:(+j.volume||0)*cv},"ws",j.timestamp?Math.floor(+j.timestamp/1000):null,false);return;}
   if(t==="l2_orderbook"){if(!b)return;const cv=ctVal(b),q=inst[b];const lv=x=>({p:+(x.limit_price||x.price),q:(+x.size||0)*cv});
@@ -1299,7 +1378,7 @@ function onDelta(j,map){if(btActive){feedState.btDrop=(feedState.btDrop||0)+1;re
     if(q.depth.bids[0]&&q.depth.asks[0]){q.bid=q.depth.bids[0].p;q.ask=q.depth.asks[0].p;q.bidQ=q.depth.bids[0].q;q.askQ=q.depth.asks[0].q;q.bookTs=q.depthTs;q.bookRx=Date.now();}dirty.data=true;return;}
   if(t==="all_trades"||t==="all_trades_snapshot"){if(!b)return;const cv=ctVal(b);const list=t==="all_trades"?[j]:(j.trades||[]).slice(-20);
     list.forEach(x=>{const side=x.buyer_role==="taker"?1:x.seller_role==="taker"?-1:0;if(side)tradePrint(b,+x.price,(+x.size||0)*cv,side,x.timestamp?Math.floor(+x.timestamp/1000):Date.now(),"ws");});}}
-function resubscribeSel(){if(!ws||!feedState.connected||wsSel===selected)return;const old=selStreams(wsSel),nw=selStreams(selected);wsSel=selected;inst[selected].depth=null;
+function resubscribeSel(){if(!ws||ws.readyState!==1||!feedState.connected||wsSel===selected)return; /* v7.2: never send on a closing socket */const old=selStreams(wsSel),nw=selStreams(selected);wsSel=selected;inst[selected].depth=null;
   if(cfg.ex==="binance"){if(old.length)ws.send(JSON.stringify({method:"UNSUBSCRIBE",params:old,id:wsId++}));if(nw.length)ws.send(JSON.stringify({method:"SUBSCRIBE",params:nw,id:wsId++}));}
   else{if(old.length)ws.send(JSON.stringify({type:"unsubscribe",payload:{channels:[{name:"l2_orderbook",symbols:old},{name:"all_trades",symbols:old}]}}));
     if(nw.length)ws.send(JSON.stringify({type:"subscribe",payload:{channels:[{name:"l2_orderbook",symbols:nw},{name:"all_trades",symbols:nw}]}}));}}
@@ -1464,6 +1543,17 @@ function withSnapshot(day,end,T,fn){if(SNAP.key!==day+"|"+end||SNAP.T!==T)Object
 /* Stage 3: evaluated only when a bar of the signal timeframe completes, using data up to that bar's close. One trigger per coin per UTC day.
    v3 timing: signal time = bar end T; entry eligible from the next bar's open (T); the decision is made when the close becomes known (decT),
    on a snapshot as of T. Fill time and price are recorded separately (backtest: next bar open + slippage; paper journal: your entry). */
+/* v7.2: close 1-minute bars on the clock. Delta only sends a coin's next candle when it next trades, so a quiet coin's bar used to close
+   (and its decision run) minutes late, and the "decision late" gate then blocked every one of those signals; a minute with no trade at all
+   could also skip the 5-minute decision. Now: 2 s after each minute ends, every coin's finished bar is closed, and while the stream is
+   live a minute with no trade becomes a flat zero-volume bar (that is what it is). A later update for that minute only refreshes the data. */
+function closeDueBars(){if(mode!=="live"||btActive)return;const p=ut(Date.now());if(p.s<2)return;const cur=p.m,live=feedState.connected&&Date.now()-(feedState.lastMsg||0)<10000;
+  Object.keys(inst).forEach(key=>{const B=bars[key];if(!B||B.day!==p.day||!B.list.length||(B.base||1)!==1)return;const L=B.list,last=L[L.length-1];
+    if(last.m>=cur)return;
+    if(!last.closed){last.closed=true;onBarClose(key,false,last,1);}
+    if(!live)return;
+    for(let m=L[L.length-1].m+1;m<cur&&cur-m<=15;m++){const pv=L[L.length-1],c=pv.c,fb={m,o:c,h:c,l:c,c,v:0,tb:pv.tb!=null?0:undefined,fill:true,closed:true};L.push(fb);if(L.length>1500)L.shift();onBarClose(key,false,fb,1);}});}
+setInterval(closeDueBars,1000);
 function onBarClose(key,isIx,bar,base){
   if(cfg.sig.strat==="scan"||cfg.sig.strat==="donchian"){if(isIx||!inst[key]||!bars[key])return;const end=bar.m+(base||1),day=bars[key].day,T=utMs(day,end),decT=now();
     if(cfg.sig.strat==="donchian"){if(scanOpen[key])scanTrack(scanOpen[key],bar,end,base||1);return;}
@@ -1528,16 +1618,22 @@ function computeTiming(){ /* which UTC session window moved the MKT basket, from
    and funding are not in history files) are left out and the remaining weights re-normalised; each signal lists the components it used.
    Exits, in order inside each bar: the stop in force at the bar's start (initial, charges lock or trailing) is checked first; then the bar's
    high/low moves the peak, the charges lock and the trailing stop, which apply from the next bar (no look-ahead inside a bar). */
-const SCAN_W=[["mom","wMom"],["vol","wVol"],["flow","wFlow"],["book","wBook"],["brk","wBrk"],["fund","wFund"]];
-const SCAN_LBL={mom:"Momentum",vol:"Volume spike",flow:"Taker flow",book:"Book imbalance",brk:"Breakout / VWAP",fund:"Funding (contrarian)"};
+const SCAN_W=[["mom","wMom"],["vol","wVol"],["flow","wFlow"],["book","wBook"],["brk","wBrk"],["fund","wFund"],["trend","wTrend"]];
+const SCAN_LBL={mom:"Momentum",vol:"Volume spike",flow:"Taker flow",book:"Book imbalance",brk:"Breakout / VWAP",fund:"Funding (contrarian)",trend:"4h trend"};
 const scanOpen={},scanLast={},scanCnt={};let scanEpoch=0;
+/* v7.2: 24/7 — the last 300 one-minute bars of the previous UTC day per coin (minutes shifted by −1440), so the score keeps working across 00:00 UTC */
+const prevBars={};
+function withPrev(key,B,list){const pv=prevBars[key];return pv&&pv.list.length&&B&&utMs(pv.day,0)+864e5===utMs(B.day,0)?pv.list.concat(list):list;}const isOff=s=>/^\s*off\s*$/i.test(String(s==null?"":s));
 const vwC={};
 /* session VWAP over the first n bars of L (bars must start at 00:00 UTC); incremental, keyed by the session's first bar object */
-function cumVwap(key,L,n){if(!L||!n||L[0].m>1)return null;let c=vwC[key];if(!c||c.first!==L[0]||c.n>n){c=vwC[key]={first:L[0],n:0,pv:0,v:0};}
+/* v7.2: a coin with no trade in the first 2 minutes after 00:00 UTC had no VWAP all day (Breakout input and the chase gate went missing).
+   Minutes with no trade carry no volume, so the VWAP from the first traded minute is the session VWAP; up to 120 quiet minutes are accepted. */
+function cumVwap(key,L,n){if(!L||!n||L[0].m>120)return null;let c=vwC[key];if(!c||c.first!==L[0]||c.n>n){c=vwC[key]={first:L[0],n:0,pv:0,v:0};}
   for(let i=c.n;i<n;i++){const b=L[i];c.pv+=(b.h+b.l+b.c)/3*b.v;c.v+=b.v;}c.n=n;return c.v>0?c.pv/c.v:null;}
 /* round-trip cost in % of notional: taker fee both sides plus GST on fees, plus slippage both sides */
 function costPctOf(C){return (2*(+C.perpBps||0)/1e4*(1+(+C.gst||0)/100)+2*(+C.slipBps||0)/1e4)*100;}
 function costPct(){return costPctOf(cfg.cost);}
+const limTxt=v=>+v>0?String(v):"no limit"; /* v7.2: 0 = no limit for trade-count limits */
 /* features of the first n (completed) bars of L. Pure; unit-tested. */
 function scanFeat(L,n,o){if(!L||n<16||n>L.length)return null;const i=n-1,b=L[i],k=Math.max(1,Math.min(20,(o.look|0)||4));if(i<k)return null;
   const r=[];for(let j=Math.max(1,n-60);j<n;j++)if(L[j-1].c>0&&L[j].c>0)r.push(Math.log(L[j].c/L[j-1].c));if(r.length<12)return null;
@@ -1551,10 +1647,13 @@ function scanFeat(L,n,o){if(!L||n<16||n>L.length)return null;const i=n-1,b=L[i],
   const ep=(o.ema|0)||0;let ema=null;if(ep>0){const a=2/(ep+1);for(let j=Math.max(0,n-3*ep);j<n;j++)ema=ema==null?L[j].c:ema+a*(L[j].c-ema);}
   const vw=o.vwap>0?o.vwap:null,chPos=hi>lo?(b.c-lo)/(hi-lo):0.5;
   const brk=vw==null?null:b.c>hi&&b.c>vw?1:b.c<lo&&b.c<vw?-1:b.c>vw&&chPos>=0.82?0.7:b.c<vw&&chPos<=0.18?-0.7:b.c>vw?0.25:b.c<vw?-0.25:0;
-  return {c:b.c,z,ret:ret*100,mom:clamp(z/2.6,-1,1),rv,vol:rv==null?null:Math.sign(ret)*clamp((rv-1)/1.8,0,1),flow,
+  /* v7.2: Choppiness Index (14 bars): 100*log10(sum of true ranges / (highest high - lowest low)) / log10(14). ~62+ = sideways chop, ~38- = trending */
+  let ci=null;if(i>=14){let trs=0,hh=-Infinity,ll=Infinity;for(let j=i-13;j<=i;j++){trs+=Math.max(L[j].h,L[j-1].c)-Math.min(L[j].l,L[j-1].c);hh=Math.max(hh,L[j].h);ll=Math.min(ll,L[j].l);}if(hh>ll&&trs>0)ci=100*Math.log10(trs/(hh-ll))/Math.log10(14);}
+  const trB=Math.max(2,(o.trendBars|0)||48);let trend=null;if(i>=trB&&L[i-trB].c>0){const tz=Math.log(b.c/L[i-trB].c)/(sd*Math.sqrt(trB));trend=clamp(tz/2,-1,1);} /* v7.2: 4h trend */
+  return {c:b.c,z,ret:ret*100,mom:clamp(z/2.6,-1,1),trend,ci,rv,vol:rv==null?null:Math.sign(ret)*clamp((rv-1)/1.8,0,1),flow,
     hi,lo,vwap:vw,brk,atr,atrPct:atr!=null?atr/b.c*100:null,ema,sd};}
 /* weighted score −100…+100 from the components in hand */
-function scanScore(f,x,o){const comp={mom:f.mom,vol:f.vol,flow:f.flow,book:x?x.book:null,brk:f.brk,fund:x?x.fund:null};let s=0,w=0,wAll=0;const used=[];
+function scanScore(f,x,o){const comp={mom:f.mom,vol:f.vol,flow:f.flow,book:x?x.book:null,brk:f.brk,fund:x?x.fund:null,trend:f.trend};let s=0,w=0,wAll=0;const used=[];
   SCAN_W.forEach(([k,wk])=>{const wt=+o[wk]||0;wAll+=wt;const v=comp[k];if(v==null||!isFinite(v)||wt<=0)return;s+=wt*v;w+=wt;used.push(k);});
   return {score:w>0&&w>=wAll*0.4?100*s/w:null,comp,used,cover:wAll>0?w/wAll*100:0};}
 function bookImb(q){return q&&q.bidQ>0&&q.askQ>0?clamp((q.bidQ-q.askQ)/(q.bidQ+q.askQ)*2,-1,1):null;}
@@ -1607,6 +1706,7 @@ function scanMood(live){const sg=cfg.sig,B=bars.BTC;const nOf=L=>L?Math.max(0,L.
    s = {d, entry, stop, peak, locked, trailed, ema, n}; o = {cost (% round trip), lockMult, lockBuf, giveBack, ema, timeStop, maxHold, base} */
 function scanStep(s,b,o){const d=s.d;
   if(d>0?b.l<=s.stop:b.h>=s.stop)return {exit:d>0?Math.min(b.o,s.stop):Math.max(b.o,s.stop),why:s.trailed?"trail":s.locked?"lock":"stop"};
+  if(!s.donchian&&+o.tp>0){const tg=s.entry*(1+d*o.tp/100);if(d>0?b.h>=tg:b.l<=tg)return {exit:d>0?Math.max(b.o,tg):Math.min(b.o,tg),why:"target"};} /* v7.2: take profit */
   s.peak=d>0?Math.max(s.peak,b.h):Math.min(s.peak,b.l);s.n=(s.n||0)+1;const fav=(s.peak/s.entry-1)*d*100;
   if(s.donchian){const tr=d>0?s.peak-s.trailDist:s.peak+s.trailDist;if(d>0?tr>s.stop:tr<s.stop){s.stop=tr;s.trailed=true;}const held=s.n*(o.base||1);if(+o.maxHold>0&&held>=+o.maxHold)return {exit:b.c,why:"maxhold"};return null;}
   const lockTrig=(+o.lockMult||3)*o.cost;
@@ -1618,7 +1718,7 @@ function scanStep(s,b,o){const d=s.d;
   if(!s.locked&&+o.timeStop>0&&held>=+o.timeStop)return {exit:b.c,why:"time"};
   if(+o.maxHold>0&&held>=+o.maxHold)return {exit:b.c,why:"maxhold"};
   return null;}
-function scanExitOpts(P,base){const S=P.sig;return {cost:costPctOf(P.cost),lockMult:+S.lockMult,lockBuf:+S.lockBuf,giveBack:+S.giveBack,ema:+S.fadeEma,timeStop:+S.timeStop,maxHold:+S.maxHold,base:base||1};}
+function scanExitOpts(P,base){const S=P.sig;return {cost:costPctOf(P.cost),lockMult:+S.lockMult,lockBuf:+S.lockBuf,giveBack:+S.giveBack,ema:+S.fadeEma,timeStop:+S.timeStop,maxHold:+S.maxHold,tp:+S.takeProfit||0,base:base||1};}
 /* backtest: fill at the next bar's open ± slippage, then scanStep bar by bar. Same return shape as simTrigger. */
 function simScan(t,a,o){const d=t.dir,slip=(+o.slipBps||0)/1e4,base=o.base;const i0=a?a.findIndex(b=>b.m>=t.m):-1;if(i0<0||a[i0].m!==t.m)return {skip:"noNext"};
   const entry=a[i0].o*(1+d*slip),stop0=t.initStop!=null?t.initStop:t.stop;if(d>0?entry<=stop0:entry>=stop0)return {skip:"gap"};
@@ -1627,17 +1727,18 @@ function simScan(t,a,o){const d=t.dir,slip=(+o.slipBps||0)/1e4,base=o.base;const
     if(b.m+base>=o.exitBy){exit=b.c*(1-d*slip);why="time";xm=b.m+base;break;}}
   if(exit==null){const lb=a[a.length-1];exit=lb.c*(1-d*slip);why="eod";xm=lb.m+base;}
   return {entry,exit,why,em:t.m,xm,per:Math.abs(entry-stop0),amb:false,d,locked:s.locked};}
-const EXIT_LBL={stop:"STOP",lock:"LOCK EXIT",trail:"TRAIL EXIT",fade:"FADE EXIT",time:"TIME EXIT",maxhold:"MAX HOLD",eod:"END OF DAY",manual:"MANUAL",exch:"EXCHANGE STOP"};
+const EXIT_LBL={stop:"STOP",lock:"LOCK EXIT",trail:"TRAIL EXIT",fade:"FADE EXIT",time:"TIME EXIT",maxhold:"MAX HOLD",eod:"END OF DAY",manual:"MANUAL",exch:"EXCHANGE STOP",target:"TAKE PROFIT",book:"PROFIT BOOKED"};
 function scanReset(){Object.keys(scanOpen).forEach(k=>delete scanOpen[k]);Object.keys(scanLast).forEach(k=>delete scanLast[k]);Object.keys(scanCnt).forEach(k=>delete scanCnt[k]);moodC={k:null,v:null};scanEpoch++;}
 function scanRebuild(){scanReset();triggers.forEach(t=>{if(t.strat!=="scan")return;if(t.state==="TRIGGERED")scanOpen[t.sym]=t;if(t.state!=="NO-TRADE"){const ck=t.sym+"|"+t.day;scanCnt[ck]=(scanCnt[ck]||0)+1;}const L=scanLast[t.sym];if(!L||L.day<t.day||L.day===t.day&&L.m<t.m)scanLast[t.sym]={day:t.day,m:t.m};});}
 /* decision on a completed 1-minute bar (inside the point-in-time snapshot) */
 function decideScan(key,day,end,T,decT){const q=inst[key],B=bars[key],sg=cfg.sig;if(!q||!B||!B.list.length)return;const L=B.list,n=L.length,b=L[n-1];if(b.m+(B.base||1)!==end)return;
   const op=scanOpen[key];if(op){scanTrack(op,b,end,B.base||1);if(scanOpen[key])return;}
-  if(end<(+sg.scanWarm||30))return;
+  const pv=prevBars[key],hasPrev=!!(pv&&pv.list.length&&utMs(pv.day,0)+864e5===utMs(day,0));
+  if(!hasPrev&&end<(+sg.scanWarm||30))return;
   const last=scanLast[key];if(last&&last.day===day&&end-last.m<(+sg.cooldown||0))return;
   const base=B.base||1,tf=Math.max(base,+sg.scanTf||1);if(end%tf!==0)return; /* v6: optional 5/15-minute signal bars; exits still run every bar */
-  const vw=cumVwap(key,L,n),FL=tf>base?aggBars(L,tf):L;if(tf>base&&(!FL.length||FL[FL.length-1].m+tf!==end))return;
-  const f=scanFeat(FL,FL.length,{look:sg.scanLook,atrN:sg.atrN,ema:sg.fadeEma,vwap:vw});if(!f)return;
+  const SL=hasPrev?pv.list.concat(L):L,vw=cumVwap(key,L,n),FL=tf>base?aggBars(SL,tf):SL; /* features may look back into yesterday; VWAP stays today's session */if(tf>base&&(!FL.length||FL[FL.length-1].m+tf!==end))return;
+  const f=scanFeat(FL,FL.length,{look:sg.scanLook,atrN:sg.atrN,ema:sg.fadeEma,vwap:vw,trendBars:Math.round(240/tf)});if(!f)return;
   const S=scanScore(f,{book:bookImb(q),fund:fundTilt(q)},sg);if(S.score==null)return;mobWhyNote(key,S.score,end); /* mobile */const dir=S.score>=+sg.scanMin?1:S.score<=-sg.scanMin?-1:0;if(!dir)return;
   if(key==="BTC"&&!sg.scanBtc)return;
   const mood=scanMood(false),entry=b.c,R=scanStopDist(entry,f.atr,sg),stop=entry-dir*R,lag=Math.max(0,(decT-T)/1000);
@@ -1652,43 +1753,90 @@ function decideScan(key,day,end,T,decT){const q=inst[key],B=bars[key],sg=cfg.sig
   else if(mood.bias==null)block.push("mood unavailable: "+mood.why.join(", "));
   else if(mood.pause)block.push("volatility spike: BTC 5-minute range "+fmt(mood.spike,1)+"× normal");
   else if(!(dir>0?mood.long:mood.short))block.push("mood "+sgn(mood.bias,0)+" does not permit "+(dir>0?"longs":"shorts"));
-  const cut=toMin(sg.cutoff)||1200;if(!LZ&&end>cut)block.push("after "+sg.cutoff+" UTC cutoff");
+  const cut=isOff(sg.cutoff)?null:(toMin(sg.cutoff)||1200);if(!LZ&&cut!=null&&end>cut)block.push("after "+sg.cutoff+" UTC cutoff");
   const sp=spreadBps(q);if(sp!=null&&sp>sg.maxSpreadBps)block.push("spread "+fmt(sp,1)+" bps > "+sg.maxSpreadBps);
   if(q.qv24>0&&+sg.minQv>0&&q.qv24<+sg.minQv)block.push("24h volume $"+big(q.qv24)+" below $"+big(+sg.minQv));
   const ev=eventWindow(T);if(ev.length)block.push("event window: "+ev[0].text);
   if(lag>staleLimit(q))block.push("decision late: the bar close was known only "+ageStr(lag)+" after the bar ended");
   entryGates({f,dir,entry,R,tf,sg,C:cfg.cost,lev:+cfg.exec.leverage,fund:q.fund,endMin:end}).forEach(g=>block.push(g[1])); /* v6 */
+  if(+sg.chopMax>0&&f.ci!=null&&f.ci>+sg.chopMax)block.push("choppy market: Choppiness "+fmt(f.ci,0)+" > "+sg.chopMax); /* v7.2 */
+  /* v7.2: no buying straight back into a coin just closed (BNB was booked at 18:12, re-bought 3 min later higher, and stopped out) */
+  const rc=+sg.reCool||0;if(rc>0&&!btActive){const lc=journal.filter(e=>e.sym===key&&e.status==="closed"&&e.exitT&&decT-e.exitT<rc*60000).sort((a,b)=>b.exitT-a.exitT)[0];if(lc)block.push("re-entry pause: "+key+" closed "+Math.round((decT-lc.exitT)/60000)+" min ago (wait "+rc+" min)");}
   const ck=key+"|"+day;if(+sg.maxPerCoinDay>0&&(scanCnt[ck]||0)>=+sg.maxPerCoinDay)block.push("coin limit: "+sg.maxPerCoinDay+" "+key+" trades already today");
   if(block.length){t.state="NO-TRADE";t.reason=block.join("; ");}
   triggers.set(key+"|"+day+"|"+end,t);scanLast[key]={day,m:end};if(t.state==="TRIGGERED"){scanOpen[key]=t;scanCnt[ck]=(scanCnt[ck]||0)+1;}sigLog.unshift(t);if(sigLog.length>300)sigLog.pop();
   if(t.state==="TRIGGERED"||key===selected)pushTape({t:T,sym:key,kind:"signal",txt:(t.state==="TRIGGERED"?"360 "+(dir>0?"LONG ":"SHORT "):"360 BLOCKED "+(dir>0?"long ":"short "))+fmt(entry)+" stop "+fmt(stop)+" · score "+sgn(S.score,0)+(t.reason?" · "+t.reason:""),src:mode});
-  if(t.state==="TRIGGERED"&&!btActive)autoOnSignal(t);}
+  if(t.state==="TRIGGERED"&&!btActive){autoOnSignal(t);donSave();}}
 /* bar-close management of an open scanner signal (live, demo, replay) */
-function scanTrack(t,b,end,base){const r=scanStep(t.ex,b,scanExitOpts(cfg,base||1));const moved=t.stop!==t.ex.stop;t.stop=t.ex.stop;
-  if(moved&&!btActive){pushTape({t:utMs(t.day,end),sym:t.sym,kind:"signal",txt:"360 "+t.sym+" stop → "+fmt(t.stop)+(t.ex.trailed?" (trailing)":" (charges lock)"),src:mode});autoOnStop(t);}
-  if(!r&&end>=(toMin(cfg.sig.exitBy)||1425))scanExit(t,b.c,"time",utMs(t.day,end));else if(r)scanExit(t,r.exit,r.why,utMs(t.day,end));}
+function scanTrack(t,b,end,base){
+  if(t.ex&&t.ex.donchian){ /* v7.2: M16 trade: its own exit rules, no scanner max hold and no 23:45 UTC exit; positions are held across days */
+    const day=bars[t.sym]?bars[t.sym].day:t.day,ts=utMs(day,end),r=donStep(t.ex,b,end%60===0,ts),moved=t.stop!==t.ex.stop;t.stop=t.ex.stop;
+    if(moved&&!btActive){pushTape({t:ts,sym:t.sym,kind:"signal",txt:"M16 "+t.sym+" trailing stop → "+fmt(t.stop),src:mode});autoOnStop(t);}
+    if(r)scanExit(t,r.exit,r.why,ts);else if(moved||end%60===0)donSave();return;}
+  const bd=bars[t.sym]&&!btActive?bars[t.sym].day:t.day,ts=utMs(bd,end); /* v7.2: the bar's own day (a restored trade can be from an earlier UTC day) */
+  /* v7.2: holding time comes from the clock, not from a bar count kept in memory: after a reload the count restarted at 0, so the 30-minute
+     time stop and the 180-minute max hold never fired for a trade that had lived through a reload */
+  if(!btActive&&t.t>0){const held=Math.round((ts-t.t)/60000)/(base||1);if(held-1>(t.ex.n||0))t.ex.n=held-1;}
+  const r=scanStep(t.ex,b,scanExitOpts(cfg,base||1));const moved=t.stop!==t.ex.stop;t.stop=t.ex.stop;
+  if(moved&&!btActive){pushTape({t:ts,sym:t.sym,kind:"signal",txt:"360 "+t.sym+" stop → "+fmt(t.stop)+(t.ex.trailed?" (trailing)":" (charges lock)"),src:mode});autoOnStop(t);donSave();}
+  const xb=isOff(cfg.sig.exitBy)?null:(toMin(cfg.sig.exitBy)||1425);if(!r&&xb!=null&&(bd>t.day||end>=xb))scanExit(t,b.c,"time",ts);else if(r)scanExit(t,r.exit,r.why,ts);}
 /* tick-level stop check (live, demo, replay): exits within seconds of the stop trading, not at the bar close */
-function scanTick(key,px){const t=scanOpen[key];if(!t||btActive)return;if(t.dir>0?px<=t.stop:px>=t.stop)scanExit(t,px,t.ex.trailed?"trail":t.ex.locked?"lock":"stop",now());}
+function scanTick(key,px){const t=scanOpen[key];if(!t||btActive)return;if(t.dir>0?px<=t.stop:px>=t.stop){scanExit(t,px,t.ex.trailed?"trail":t.ex.locked&&!t.ex.donchian?"lock":"stop",now());return;}
+  const tp=+cfg.sig.takeProfit||0;if(tp>0&&!t.ex.donchian&&(t.dir>0?px>=t.entry*(1+tp/100):px<=t.entry*(1-tp/100)))scanExit(t,px,"target",now());} /* v7.2: take profit on the tick */
 function scanExit(t,px,why,ts){if(t.state!=="TRIGGERED")return;t.state=EXIT_LBL[why]||why.toUpperCase();t.exitPx=px;t.exitWhy=why;t.reason=(EXIT_LBL[why]||why)+" at "+fmt(px)+" "+tstr(ts)+" UTC";
-  if(scanOpen[t.sym]===t)delete scanOpen[t.sym];
+  if(scanOpen[t.sym]===t)delete scanOpen[t.sym];donSave();
   if(!btActive){pushTape({t:ts,sym:t.sym,kind:"signal",txt:"360 "+t.state+" "+t.sym+" @ "+fmt(px)+" ("+pc((px/t.entry-1)*100*t.dir)+" before costs)",src:mode});autoOnExit(t,px,why);}}
 /* ranked board for the Auto 360 view: every coin's score on its completed bars */
 const donState={};let donBusy=false,donLastPoll=0;
+/* v7.2: the live 4h Donchian bot runs the validated M16 rules (SVR.params, the CXVAL run that passed C1-C10), not the 5-minute scanner's
+   exits and limits. Before v7.2 an M16 trade was closed by the scanner's 180-minute max hold and its 23:45 UTC exit, so no trade could
+   ever ride a multi-day trend, which is where all of M16's measured edge comes from. */
+const M16={N:55,atrN:14,kStop:2,kTrail:5,maxHoldMs:30*864e5,riskPct:0.5,maxOpen:3,maxLev:2,killPct:30,core:["BTC","ETH","SOL","XRP","ADA","DOGE"]};
+const isDon=()=>cfg.sig.strat==="donchian";
+/* one closed 1-minute bar for an open M16 trade. Pure. Same order as CXVAL.simulate on each 1-hour bar: stop first (filled at the stop, or at
+   the bar open when it gapped through), then the 30-day time limit, then the trail. The trail is committed only when an hour closes, from the
+   extreme reached since entry, so it moves exactly as often as in the validation (never tighter, never earlier). */
+function donStep(s,b,hourEnd,tsEnd){const d=s.d;
+  if(d>0?b.l<=s.stop:b.h>=s.stop)return {exit:d>0?Math.min(b.o,s.stop):Math.max(b.o,s.stop),why:s.trailed?"trail":"stop"};
+  s.n=(s.n||0)+1;s.hx=d>0?Math.max(s.hx==null?s.entry:s.hx,b.h):Math.min(s.hx==null?s.entry:s.hx,b.l);
+  if(s.maxT&&tsEnd>=s.maxT)return {exit:b.c,why:"maxhold"};
+  if(hourEnd){s.peak=s.hx;const tr=d>0?s.peak-s.trailDist:s.peak+s.trailDist;if(d>0?tr>s.stop:tr<s.stop){s.stop=tr;s.trailed=true;}}
+  return null;}
+/* v7.2: every open bot trade (360 scanner and M16) survives a reload, a mode switch and the phone killing the tab. Before this, a reload
+   left the paper position open in the journal with nothing watching its stop: its P&L kept moving but it could never close. */
+function donSave(){if(btActive)return;store.set("openSig",Object.values(scanOpen).filter(t=>t.state==="TRIGGERED").map(t=>Object.assign({},t,{comp:undefined})));}
+function sigKey(t){return t.ex&&t.ex.donchian?t.sym+"|DON|"+t.t:t.sym+"|"+t.day+"|"+t.m;}
+function donRestore(){if(btActive)return;
+  const jOpen=id=>journal.some(e=>e.id===id&&e.status==="open");
+  const saved=store.get("openSig",null)||store.get("donOpen",[]); /* donOpen: the M16-only list of the first v7.2 build */
+  saved.forEach(t=>{if(!t||t.state!=="TRIGGERED"||t.mode!==mode||scanOpen[t.sym])return;if(t.jid&&!jOpen(t.jid))return; /* closed by hand meanwhile */
+    if(!t.jid&&t.autoNote)return; /* a signal the bot turned away: not a position, never restored */
+    triggers.set(sigKey(t),t);scanOpen[t.sym]=t;if(!sigLog.includes(t))sigLog.unshift(t);});
+  /* safety net: an open bot position in the journal that no signal is managing is adopted with its own stop, under the engine that opened it */
+  journal.filter(e=>e.status==="open"&&e.auto&&e.mode===mode&&e.type==="PERP"&&!Object.values(scanOpen).some(t=>t.jid===e.id)).forEach(e=>{if(scanOpen[e.sym])return;
+    const p=ut(e.signalT||e.entryT),don=/^D/.test(String(e.signalId||"")),stop=+e.stop||+e.initStop;if(!(stop>0))return;
+    const t={id:e.signalId||("A"+e.id),strat:"scan",sym:e.sym,day:p.day,dir:e.dir,t:e.signalT||e.entryT,sigT:e.signalT||e.entryT,eligT:e.signalT||e.entryT,decT:e.entryT,lagS:0,m:p.m,
+      entry:e.entry,stop,initStop:+e.initStop||stop,target:null,R:Math.abs(e.entry-(+e.initStop||stop)),score:e.score,state:"TRIGGERED",reason:"",mode,jid:e.id,
+      regime:"RESTORED",rationale:(e.rationale||"")+" · restored after reload",inval:e.inval||"",
+      ex:don?{d:e.dir,entry:e.entry,stop,peak:e.entry,hx:e.entry,locked:true,trailed:stop!==(+e.initStop||stop),donchian:true,trailDist:Math.abs(e.entry-(+e.initStop||stop))*M16.kTrail/M16.kStop,n:0,maxT:(e.signalT||e.entryT)+M16.maxHoldMs}
+        :{d:e.dir,entry:e.entry,stop,peak:e.entry,locked:stop!==(+e.initStop||stop),trailed:false,ema:null,n:Math.max(0,Math.floor((Date.now()-(e.entryT||Date.now()))/60000))}}; /* n: minutes held, so the time stop and max hold still count from entry */
+    triggers.set(sigKey(t),t);scanOpen[t.sym]=t;sigLog.unshift(t);botLog("RESTORED "+e.sym+" "+(e.dir>0?"long":"short")+" after reload: stop "+fmt(stop)+" is watched again");});
+  donSave();}
 async function pollDonchianLive(){
   if(donBusy||mode!=="live"||btActive||typeof CXVAL==="undefined")return;
   donBusy=true;donLastPoll=Date.now();
   try{
     const mk=svMarket(),nowMs=Date.now(),end=Math.floor(nowMs/SV_H)*SV_H,start=end-16*864e5;
     if(cfg.ex==="delta"){try{await DLT.loadProducts();}catch(e){}}
-    const syms=Object.keys(inst).filter(b=>!inst[b].missing).slice(0,25);
+    const syms=M16.core.filter(b=>inst[b]&&!inst[b].missing); /* v7.2: the six coins M16 was validated on (on 19 coins it only broke even) */
     await pool(syms,3,async b=>{
       try{
         const raw=await svCandles(b,mk,start,end);
         const cl=CXVAL.cleanBars(raw,SV_H,{nowMs});
         const closed=cl.bars.filter(x=>x.t+SV_H<=nowMs);
         const c4=CXVAL.resample(closed,SV_H,SV_TF,nowMs).bars;
-        const N=+cfg.sig.donN||55,atrN=+cfg.sig.atrN||14;
-        if(c4.length>Math.max(N,atrN)){
+        const N=+cfg.sig.donN||M16.N,atrN=M16.atrN; /* v7.2: was the scanner's atrN setting */
+        if(c4.length>Math.max(N,atrN)&&c4[c4.length-1].t-c4[c4.length-1-N].t===N*SV_TF){ /* v7.2: channel spans N consecutive 4h candles, no gap (as CXVAL.signals) */
           const a=CXVAL.atr(c4,atrN),i=c4.length-1,A=a[i],lastB=c4[i];
           let up=-Infinity,dn=Infinity;
           for(let k=i-N;k<i;k++){if(c4[k].h>up)up=c4[k].h;if(c4[k].l<dn)dn=c4[k].l;}
@@ -1699,14 +1847,14 @@ async function pollDonchianLive(){
             const dir=lastB.c>up?1:-1,day=ut(lastB.t+SV_TF).day,endM=ut(lastB.t+SV_TF).m;
             const idKey=b+"|DON|"+(lastB.t+SV_TF);
             if(!triggers.has(idKey)){
-              const kStop=+cfg.sig.donStopK||2.0,kTrail=+cfg.sig.donTrailK||5.0,stop=lastB.c-dir*kStop*A;
+              const kStop=+cfg.sig.donStopK||M16.kStop,kTrail=+cfg.sig.donTrailK||M16.kTrail,stop=lastB.c-dir*kStop*A;
               const t={id:"D"+hash(idKey).toString(36),strat:"scan",sym:b,day,dir,t:lastB.t+SV_TF,sigT:lastB.t+SV_TF,eligT:lastB.t+SV_TF,decT:nowMs,lagS:0,fillT:null,fill:null,sizeMult:1,m:endM,entry:lastB.c,stop,initStop:stop,target:null,R:kStop*A,stopPct:(kStop*A)/lastB.c*100,
                 score:dir*100,comp:{brk:dir,mom:dir},used:["brk","mom"],cover:100,ema0:null,regime:"4H DONCHIAN "+N,state:"TRIGGERED",reason:"",mode,
-                ex:{d:dir,entry:lastB.c,stop,peak:lastB.c,locked:true,trailed:false,donchian:true,trailDist:kTrail*A,n:0},instr:mk.market==="spot"?"spot":"perp",
+                ex:{d:dir,entry:lastB.c,stop,peak:lastB.c,hx:lastB.c,locked:true,trailed:false,donchian:true,trailDist:kTrail*A,n:0,maxT:lastB.t+SV_TF+M16.maxHoldMs},instr:mk.market==="spot"?"spot":"perp",
                 rationale:"4h Donchian ("+N+") "+(dir>0?"LONG":"SHORT")+" breakout: 4h close "+fmt(lastB.c)+(dir>0?" > channel high "+fmt(up):" < channel low "+fmt(dn))+"; initial stop "+fmt(stop)+" ("+kStop+"× 4h ATR), trailing "+kTrail+"× 4h ATR",
                 inval:"Initial stop "+fmt(stop)+"; ratchets by "+kTrail+"× 4h ATR ("+fmt(kTrail*A)+") from peak"};
               if(mk.market==="spot"&&dir<0){t.state="NO-TRADE";t.reason="spot market is long-only";}
-              triggers.set(idKey,t);if(t.state==="TRIGGERED"){scanOpen[b]=t;autoOnSignal(t);}
+              triggers.set(idKey,t);if(t.state==="TRIGGERED"){scanOpen[b]=t;autoOnSignal(t);donSave();}
               sigLog.unshift(t);if(sigLog.length>300)sigLog.pop();
               pushTape({t:nowMs,sym:b,kind:"signal",txt:"4H DONCHIAN "+(dir>0?"LONG ":"SHORT ")+fmt(lastB.c)+" stop "+fmt(stop),src:mode});
             }
@@ -1719,10 +1867,129 @@ async function pollDonchianLive(){
 setInterval(()=>{if(mode==="live"&&!btActive&&!document.hidden&&cfg.sig.strat==="donchian"&&Date.now()-donLastPoll>5*60e3)pollDonchianLive();},30000);
 function scanBoard(){const sg=cfg.sig,out=[],tf=Math.max(1,+sg.scanTf||5);Object.keys(inst).forEach(s=>{const B=bars[s],q=inst[s];const row={sym:s,q,state:scanOpen[s]?"OPEN":"",score:null};
   if(sg.strat==="donchian"&&donState[s]){const ds=donState[s];row.score=ds.prox;row.f={atrPct:ds.atrPct};row.S={comp:{mom:ds.mom,vol:null,flow:null,book:bookImb(q),brk:ds.brk,fund:fundTilt(q)}};}
-  else if(B&&B.list.length>1){const n=B.list.length-1;if(n>0){const vw=cumVwap(s,B.list,n),closed=B.list.slice(0,n),FL=tf>1?aggBars(closed,tf):closed;
-    const f=scanFeat(FL,FL.length,{look:sg.scanLook,atrN:sg.atrN,ema:sg.fadeEma,vwap:vw});
+  else if(B&&B.list.length>1){const n=B.list.length-1;if(n>0){const vw=cumVwap(s,B.list,n),closed=withPrev(s,B,B.list.slice(0,n)),FL=tf>1?aggBars(closed,tf):closed;
+    const f=scanFeat(FL,FL.length,{look:sg.scanLook,atrN:sg.atrN,ema:sg.fadeEma,vwap:vw,trendBars:Math.round(240/tf)});
     if(f){const S=scanScore(f,{book:bookImb(q),fund:fundTilt(q)},sg);Object.assign(row,{f,S,score:S.score});}}}
   out.push(row);});out.sort((a,b)=>Math.abs(b.score||0)-Math.abs(a.score||0)||(a.sym<b.sym?-1:1));return out;}
+/* ---------- v7.2: score flow. One coin, drawn as inputs -> score -> safety checks -> decision, using the bot's own functions
+   (scanFeat, scanScore, scanMood, entryGates, riskState; donState for M16), so the picture always shows what the bot itself sees. ---------- */
+let sfEng=store.get("sfEng",null);
+const sfEngNow=()=>sfEng||(cfg.sig.strat==="donchian"?"donchian":"scan");
+function sfScanTrace(key){const q=inst[key],B=bars[key],sg=cfg.sig,th=+sg.scanMin||52,tf=Math.max(1,+sg.scanTf||5),LZ=+sg.loose&&cfg.exec.venue==="paper";
+  const T={key,inputs:[],gates:[],core:null,note:null,dir:1};
+  if(!q){T.note="Unknown coin.";return T;}if(q.missing){T.note=key+" is not listed on this exchange.";return T;}
+  if(!B||B.list.length<2){T.note="No 1-minute candles for "+key+" yet. Press Fetch or Connect stream.";return T;}
+  const n=B.list.length-1,vw=cumVwap(key,B.list,n),closed=withPrev(key,B,B.list.slice(0,n)),FL=tf>1?aggBars(closed,tf):closed;
+  const f=scanFeat(FL,FL.length,{look:sg.scanLook,atrN:sg.atrN,ema:sg.fadeEma,vwap:vw,trendBars:Math.round(240/tf)});
+  if(!f){T.note="Not enough "+tf+"-minute candles for "+key+" yet (about "+(16*tf)+" minutes after 00:00 UTC / 05:30 IST).";return T;}
+  const S=scanScore(f,{book:bookImb(q),fund:fundTilt(q)},sg);
+  const DESC={mom:"price move vs its normal noise",vol:"volume vs its recent average",flow:"buyers vs sellers hitting the market",book:"bids vs asks waiting in the book",brk:"price vs VWAP and the recent range",fund:"funding: the crowded side pays (contrarian)",trend:"price move over the last 4 hours vs its normal noise"};
+  let wU=0;SCAN_W.forEach(([k,wk])=>{const v=S.comp[k],w=+sg[wk]||0;if(v!=null&&isFinite(v)&&w>0)wU+=w;});
+  SCAN_W.forEach(([k,wk])=>{const v=S.comp[k],w=+sg[wk]||0,has=v!=null&&isFinite(v)&&w>0,pts=has&&wU>0?100*w*v/wU:null;
+    T.inputs.push({label:SCAN_LBL[k],desc:DESC[k]+" · weight "+w,bar:has?v:null,val:has?sgn(v,2):"n/a",pts:pts==null?(w>0?"no data":"off"):sgn(pts,1)+" pts",mag:pts==null?0:Math.abs(pts),s:pts==null?0:Math.sign(pts)});});
+  const sc=S.score,dir=sc!=null&&sc<0?-1:1,hit=sc!=null&&Math.abs(sc)>=th;T.dir=dir;const side=dir>0?"long":"short";
+  T.core={val:sc,th,title:"SCORE",sub:"needs "+(dir>0?"+":"−")+th+(LZ?" (loose)":""),max:100};
+  const G=T.gates,add=(l,st,t)=>G.push({label:l,st,txt:t});const end=ut(now()).m;
+  add("Score strong enough",hit?"ok":"no",sc==null?"too few inputs ("+fmt(S.cover,0)+"% of weight, needs 40%)":sgn(sc,0)+" vs "+(dir>0?"+":"−")+th+(hit?"":" · "+fmt(th-Math.abs(sc),0)+" points short"));
+  if(key==="BTC")add("BTC itself allowed",+sg.scanBtc?"ok":"no",+sg.scanBtc?"Settings: Trade BTC itself = Yes":"Settings: Trade BTC itself = No");
+  const op=scanOpen[key];add("Not already in a trade",op?"no":"ok",op?"open "+(op.dir>0?"long":"short")+" since "+tstr(op.t)+" UTC":"no open "+key+" trade");
+  const last=scanLast[key],cd=+sg.cooldown||0;if(cd>0){const ago=last&&last.day===B.day?end-last.m:null;add("Cooldown after last signal",ago!=null&&ago<cd?"no":"ok",ago!=null?"last signal "+ago+" min ago (wait "+cd+" min)":"no signal yet today");}
+  const m=scanMood(false);
+  if(LZ){add("Market mood",'skip',"skipped: loose filters ON");add("No volatility spike","skip","skipped: loose filters ON");}
+  else if(m.bias==null){add("Market mood","no","unavailable: "+(m.why||[]).join(", "));add("No volatility spike","na","needs BTC candles");}
+  else{add("Market mood",(dir>0?m.long:m.short)?"ok":"no","mood "+sgn(m.bias,0)+": "+(m.long&&m.short?"longs and shorts":m.long?"longs only":m.short?"shorts only":"no new trades")+" allowed");
+    add("No volatility spike",m.pause?"no":"ok",m.spike==null?"no data":"BTC 5-min range "+fmt(m.spike,1)+"× normal (pause above "+sg.volPause+"×)");}
+  if(+sg.chopMax>0)add("Trending, not choppy",f.ci==null?"na":f.ci>+sg.chopMax?"no":"ok",f.ci==null?"not enough bars":"Choppiness "+fmt(f.ci,0)+" (skip above "+sg.chopMax+")");
+  const cut=isOff(sg.cutoff)?1e9:(toMin(sg.cutoff)||1200);add("Before entry cut-off",LZ||isOff(sg.cutoff)?"skip":end>cut?"no":"ok",isOff(sg.cutoff)?"off: trades 24/7":LZ?"skipped: loose filters ON":"now "+hhmm(end)+" UTC, cut-off "+sg.cutoff+" UTC");
+  const sp=spreadBps(q);add("Spread tight",sp==null?"na":sp>+sg.maxSpreadBps?"no":"ok",sp==null?"no bid/ask yet":fmt(sp,1)+" bps (max "+sg.maxSpreadBps+")");
+  if(+sg.minQv>0)add("Enough 24h volume",!(q.qv24>0)?"na":q.qv24<+sg.minQv?"no":"ok",q.qv24>0?"$"+big(q.qv24)+" (min $"+big(+sg.minQv)+")":"not known yet");
+  const ev=eventWindow(now());add("No news event now",ev.length?"no":"ok",ev.length?ev[0].text:"none within ±"+(+sg.eventWin||15)+" min");
+  const R=scanStopDist(f.c,f.atr,sg),hits=entryGates({f,dir,entry:f.c,R,tf,sg,C:cfg.cost,lev:+cfg.exec.leverage,fund:q.fund,endMin:end}),hit1=c=>hits.find(h=>h[0]===c);
+  const eg=(c,l,on,okTxt)=>{const h=hit1(c);add(l,!on?"skip":h?"no":"ok",!on?"off in Settings":h?h[1]:okTxt);};
+  eg("chase","Not chasing the move",+sg.chaseZ>0,"within "+sg.chaseZ+"σ of VWAP");
+  eg("edge","Move pays the charges",+sg.edgeMult>0,"expected move ≥ "+sg.edgeMult+"× round-trip charges");
+  eg("liq","Liquidation beyond stop",+cfg.exec.leverage>0,"safe at "+cfg.exec.leverage+"× leverage");
+  eg("fund","Funding timing",+sg.fundWin>0,"no settlement on the paying side soon");
+  const ck=key+"|"+B.day,mx=+sg.maxPerCoinDay||0;if(mx>0)add("Coin limit today",(scanCnt[ck]||0)>=mx?"no":"ok",(scanCnt[ck]||0)+" of "+mx+" "+key+" trades today");
+  if(mode==="live")add("Fresh price",fresh(q)?"ok":"no",fresh(q)?"live "+(q.src||"")+", "+ageStr(age(q))+" old":"price is stale ("+(age(q)!=null?ageStr(age(q)):"no time")+")");
+  const RS=riskState();add("Risk room",(+cfg.risk.maxOpen>0&&RS.open.length>=+cfg.risk.maxOpen)||RS.remain<=0?"no":"ok",RS.open.length+" open (limit "+limTxt(cfg.risk.maxOpen)+") · daily loss room "+usd(Math.max(0,RS.remain)));
+  add("Bot running",AUTO.on&&cfg.sig.strat==="scan"?"ok":"no",AUTO.on?(cfg.sig.strat==="scan"?"paper bot on":"bot is running M16, not the 360 score"):"bot is off (Bot tab → Start)");
+  return sfVerdict(T,hit,side,sc==null?"Waiting: not enough data for a score":"Waiting: score "+sgn(sc,0)+" is "+fmt(th-Math.abs(sc),0)+" points short of "+(dir>0?"+":"−")+th);}
+function sfDonTrace(key){const q=inst[key],D=donState[key],T={key,inputs:[],gates:[],core:null,note:null,dir:1};
+  if(!D){T.note=M16.core.includes(key)?(mode!=="live"?"M16 needs Live mode.":"Loading "+key+"'s 4-hour candles… (refreshes every 5 minutes)"):key+" is not one of M16's six validated coins ("+M16.core.join(", ")+"). M16 does not trade it.";return T;}
+  const {up,dn,atr,c,decideT}=D,mid=(up+dn)/2,dir=c>=mid?1:-1,brk=c>up?1:c<dn?-1:0,side=dir>0?"long":"short";T.dir=dir;
+  const pos=clamp((c-dn)/(up-dn)*200-100,-100,100),pUp=(up/c-1)*100,pDn=(1-dn/c)*100;
+  T.inputs=[{label:"4h close",desc:"last closed 4-hour candle",bar:pos/100,val:fmt(c),pts:brk?"BREAKOUT "+(brk>0?"↑":"↓"):"inside channel",mag:brk?40:Math.abs(pos)/3,s:brk||Math.sign(pos)},
+    {label:"Channel high (55)",desc:"highest high of the last 55 candles",bar:null,val:fmt(up),pts:(c>up?"broken by ":"")+fmt(Math.abs(pUp),2)+"%"+(c>up?"":" above price"),mag:Math.max(2,20-Math.abs(pUp)*3),s:1},
+    {label:"Channel low (55)",desc:"lowest low of the last 55 candles",bar:null,val:fmt(dn),pts:(c<dn?"broken by ":"")+fmt(Math.abs(pDn),2)+"%"+(c<dn?"":" below price"),mag:Math.max(2,20-Math.abs(pDn)*3),s:-1},
+    {label:"ATR 14 (4h)",desc:"normal 4-hour range; sets stop and trail",bar:null,val:fmt(atr),pts:fmt(atr/c*100,2)+"% of price",mag:6,s:0},
+    {label:"Stop if entered",desc:M16.kStop+"× ATR from entry",bar:null,val:fmt(c-dir*M16.kStop*atr),pts:fmt(M16.kStop*atr/c*100,2)+"% risk",mag:4,s:0},
+    {label:"Trailing stop",desc:M16.kTrail+"× ATR from the best price, moved hourly",bar:null,val:fmt(M16.kTrail*atr),pts:fmt(M16.kTrail*atr/c*100,2)+"% from peak",mag:4,s:0}];
+  T.core={val:brk?brk*100:pos,th:100,title:"CHANNEL",sub:brk?"BREAKOUT":"needs ±100",max:100};
+  const G=T.gates,add=(l,st,t)=>G.push({label:l,st,txt:t});
+  add("4h close beyond the channel",brk?"ok":"no",brk?"closed "+(brk>0?"above the high":"below the low"):"needs "+(dir>0?"+"+fmt(pUp,2)+"% (close above "+fmt(up)+")":"−"+fmt(pDn,2)+"% (close below "+fmt(dn)+")"));
+  add("Validated coin","ok",key+" is in "+M16.core.join(", "));
+  add("Signal still fresh",brk?(Date.now()-decideT<45*60e3?"ok":"no"):"na",brk?"4h candle closed "+ageStr((Date.now()-decideT)/1000)+" ago (limit 45 min)":"only matters at a breakout");
+  const op=scanOpen[key];add("Not already in a trade",op?"no":"ok",op?"open "+(op.dir>0?"long":"short")+" stop "+fmt(op.stop):"no open "+key+" trade");
+  const nOpen=Object.values(scanOpen).filter(t=>t.ex&&t.ex.donchian).length;add("Free slot",nOpen>=M16.maxOpen?"no":"ok",nOpen+" of "+M16.maxOpen+" M16 trades open");
+  const RS=riskState(),killAt=RS.cap*M16.killPct/100;add("Kill switch not hit",RS.dd>=killAt&&killAt>0?"no":"ok","drawdown "+usd(RS.dd)+" of "+usd(killAt)+" ("+M16.killPct+"%)");
+  add("Daily loss room",RS.remain<=0?"no":"ok",usd(Math.max(0,RS.remain))+" left today");
+  if(mode==="live")add("Fresh price",fresh(q)?"ok":"no",fresh(q)?"live, "+ageStr(age(q))+" old":"price is stale");
+  add("Bot running",AUTO.on&&cfg.sig.strat==="donchian"?"ok":"no",AUTO.on?(cfg.sig.strat==="donchian"?"paper bot on (M16)":"bot is running the 360 score, not M16"):"bot is off (Bot tab → Start)");
+  return sfVerdict(T,!!brk,side,"Waiting: "+key+" must close a 4h candle "+(dir>0?fmt(pUp,2)+"% higher":fmt(pDn,2)+"% lower")+" · next close "+tstr(Math.ceil(Date.now()/SV_TF)*SV_TF)+" UTC");}
+function sfVerdict(T,hit,side,waitTxt){const fail=T.gates.find(g=>g.st==="no"&&g!==T.gates[0]);
+  T.verdict=!hit?{c:"am",t:"WAITING",s:waitTxt}:fail?{c:"dn",t:"BLOCKED",s:"by “"+fail.label+"”: "+fail.txt}:{c:"up",t:(side==="long"?"LONG":"SHORT")+" WOULD TRIGGER",s:"every check passed"};
+  T.nOk=T.gates.filter(g=>g.st==="ok").length;T.nAll=T.gates.filter(g=>g.st!=="na"&&g.st!=="skip").length;return T;}
+/* SVG: inputs (left) -> threads -> score ring (right) -> pipe through the checks -> decision. Phone-first 360-unit width. */
+function sfSvg(T){const W=360,COLV={up:"var(--up)",dn:"var(--dn)",am:"var(--am)",mu:"var(--mu)",cy:"var(--cy)",dim:"var(--dim)"};
+  const tc=s=>s>0?COLV.up:s<0?COLV.dn:COLV.cy,o=[],rowH=40,bh=34,ix=4,iw=184,cx=300,cy=4+rowH*3-3,R=42;
+  const maxMag=Math.max(1,...T.inputs.map(i=>i.mag||0));
+  /* threads first, so the boxes sit on top */
+  T.inputs.forEach((p,i)=>{const y=4+i*rowH+bh/2,on=p.mag>0,wd=on?1+4*p.mag/maxMag:1,c=on?tc(p.s):COLV.dim;
+    o.push('<path d="M'+(ix+iw)+','+y+' C'+(ix+iw+40)+','+y+' '+(cx-R-40)+','+cy+' '+(cx-R)+','+cy+'" fill="none" stroke="'+c+'" stroke-opacity="'+(on?0.85:0.5)+'" stroke-width="'+wd.toFixed(1)+'"'+(on?' class="sf-flow"':' stroke-dasharray="2 4"')+'/>');});
+  T.inputs.forEach((p,i)=>{const y=4+i*rowH,c=p.mag>0?tc(p.s):COLV.mu;
+    o.push('<g><title>'+esc(p.label+": "+p.desc)+'</title><rect x="'+ix+'" y="'+y+'" width="'+iw+'" height="'+bh+'" rx="3" fill="var(--p2)" stroke="'+c+'" stroke-opacity=".7"/>'+
+      '<text x="'+(ix+6)+'" y="'+(y+13)+'" font-size="9.5" fill="var(--tx)">'+esc(p.label)+'</text>'+
+      '<text x="'+(ix+6)+'" y="'+(y+28)+'" font-size="8.5" fill="var(--tx2)">'+esc(p.val)+'</text>'+
+      '<text x="'+(ix+iw-6)+'" y="'+(y+28)+'" font-size="9.5" text-anchor="end" fill="'+c+'" font-weight="600">'+esc(p.pts)+'</text>');
+    if(p.bar!=null){const bw=48,bx=ix+iw-6-bw,mid=bx+bw/2,v=clamp(p.bar,-1,1);o.push('<rect x="'+bx+'" y="'+(y+6)+'" width="'+bw+'" height="6" fill="var(--ln)"/><rect x="'+(v>=0?mid:mid+v*bw/2).toFixed(1)+'" y="'+(y+6)+'" width="'+Math.max(1,Math.abs(v)*bw/2).toFixed(1)+'" height="6" fill="'+(v>=0?COLV.up:COLV.dn)+'"/><line x1="'+mid+'" x2="'+mid+'" y1="'+(y+4)+'" y2="'+(y+14)+'" stroke="var(--tx2)"/>');}
+    o.push('</g>');});
+  /* score ring: grey track, coloured arc for |score|, tick at the threshold */
+  const C=T.core,v=C.val,arc=(f)=>{const a=-Math.PI/2+f*2*Math.PI*0.999;return [cx+R*Math.cos(a),cy+R*Math.sin(a)];},fr=v==null?0:Math.min(1,Math.abs(v)/C.max),hit=v!=null&&Math.abs(v)>=C.th;
+  const vc=v==null?COLV.mu:hit?(v>0?COLV.up:COLV.dn):COLV.am,[ax,ay]=arc(fr),[tx,ty]=arc(C.th/C.max);
+  o.push('<circle cx="'+cx+'" cy="'+cy+'" r="'+R+'" fill="#06101c" stroke="var(--ln2)" stroke-width="7"/>');
+  if(fr>0)o.push('<path d="M'+cx+','+(cy-R)+' A'+R+','+R+' 0 '+(fr>0.5?1:0)+' 1 '+ax.toFixed(1)+','+ay.toFixed(1)+'" fill="none" stroke="'+vc+'" stroke-width="7"/>');
+  if(C.th<C.max)o.push('<line x1="'+(cx+(R-7)*(tx-cx)/R).toFixed(1)+'" y1="'+(cy+(R-7)*(ty-cy)/R).toFixed(1)+'" x2="'+(cx+(R+7)*(tx-cx)/R).toFixed(1)+'" y2="'+(cy+(R+7)*(ty-cy)/R).toFixed(1)+'" stroke="var(--tx)" stroke-width="2"/>');
+  o.push('<text x="'+cx+'" y="'+(cy-14)+'" font-size="8.5" text-anchor="middle" fill="var(--tx2)">'+esc(C.title)+'</text><text x="'+cx+'" y="'+(cy+8)+'" font-size="22" font-weight="700" text-anchor="middle" fill="'+vc+'">'+(v==null?"—":sgn(v,0))+'</text><text x="'+cx+'" y="'+(cy+22)+'" font-size="8.5" text-anchor="middle" fill="var(--tx2)">'+esc(C.sub)+'</text>');
+  /* pipe through the checks */
+  const g0=4+rowH*6+22,gh=27,px=16;let y=g0,lit=true;
+  o.push('<text x="4" y="'+(g0-8)+'" font-size="9.5" fill="var(--tx2)">SAFETY CHECKS (as a '+(T.dir>0?"long":"short")+') · '+T.nOk+' of '+T.nAll+' pass</text>');
+  o.push('<path d="M'+cx+','+(cy+R+4)+' V'+(g0-20)+' H'+px+' V'+(g0+4)+'" fill="none" stroke="var(--cy)" stroke-width="2" class="sf-flow"/>');
+  T.gates.forEach((g,i)=>{const c=g.st==="ok"?COLV.up:g.st==="no"?COLV.dn:COLV.mu,cyc=y+9;
+    if(i<T.gates.length-1){const segOn=lit&&g.st!=="no";o.push('<line x1="'+px+'" x2="'+px+'" y1="'+(cyc+7)+'" y2="'+(cyc+gh-7)+'" stroke="'+(segOn?COLV.up:COLV.dim)+'" stroke-width="2"'+(segOn?' class="sf-flow"':'')+'/>');}
+    if(g.st==="no")lit=false;
+    o.push('<circle cx="'+px+'" cy="'+cyc+'" r="7" fill="#06101c" stroke="'+c+'" stroke-width="1.6"/><text x="'+px+'" y="'+(cyc+3.5)+'" font-size="9" text-anchor="middle" fill="'+c+'" font-weight="700">'+(g.st==="ok"?"✓":g.st==="no"?"✕":"–")+'</text>'+
+      '<text x="'+(px+14)+'" y="'+(cyc-1)+'" font-size="9.5" fill="'+(g.st==="no"?"var(--dn)":"var(--tx)")+'">'+esc(g.label)+'</text><text x="'+(px+14)+'" y="'+(cyc+10)+'" font-size="8.3" fill="var(--tx2)">'+esc(String(g.txt).slice(0,62))+'</text>');
+    y+=gh;});
+  /* decision */
+  const V=T.verdict,vc2=COLV[V.c],dy=y+8;o.push('<line x1="'+px+'" x2="'+px+'" y1="'+(y-gh+16)+'" y2="'+dy+'" stroke="'+(lit?COLV.up:COLV.dim)+'" stroke-width="2"'+(lit?' class="sf-flow"':'')+'/>');
+  /* wrap the reason onto up to 3 lines of ~62 characters */
+  const words=String(V.s).split(" "),lines=[""];words.forEach(w=>{const L=lines[lines.length-1];if((L+" "+w).trim().length>62&&L)lines.push(w);else lines[lines.length-1]=(L+" "+w).trim();});const ln=lines.slice(0,3),bxh=26+ln.length*12;
+  o.push('<rect x="4" y="'+dy+'" width="'+(W-8)+'" height="'+bxh+'" rx="4" fill="var(--p2)" stroke="'+vc2+'" stroke-width="1.5"/><text x="14" y="'+(dy+18)+'" font-size="12" font-weight="700" fill="'+vc2+'">'+esc(V.t)+'</text>'+ln.map((l,i)=>'<text x="14" y="'+(dy+32+i*12)+'" font-size="8.5" fill="var(--tx2)">'+esc(l)+'</text>').join(""));
+  const H=dy+bxh+6;return '<svg class="sf-svg" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+esc(T.key+" "+V.t+": "+V.s)+'" font-family="JetBrains Mono, ui-monospace, Menlo, monospace">'+o.join("")+'</svg>';}
+function sfSide(T,eng){const s=eng==="donchian";return '<div class="sf-side"><b>How to read it</b><br>'+
+  (s?'Left: what M16 watches on '+esc(T.key)+'’s 4-hour chart. The ring shows where the last 4h close sits in its 55-candle channel (−100 = at the low, +100 = at the high). A trade needs a close <b>beyond</b> the channel.':
+     'Left: the six inputs. Each one is −1 (sell pressure) … +1 (buy pressure) and is multiplied by its weight; the right column is the points it adds to the score. Thicker thread = bigger push. The ring adds them up (−100 … +100); the white tick is the level needed ('+(+cfg.sig.scanMin||52)+(+cfg.sig.loose?', loose filters ON':'')+').')+
+  '<br><br>Below: the safety checks. The green line flows down while checks pass and goes dark at the first <span style="color:var(--dn)">✕</span>. A trade happens only when the score is strong enough <b>and</b> every check passes.<br><br>'+
+  '<span class="k" style="background:var(--up)"></span>buy side / passed &nbsp;<span class="k" style="background:var(--dn)"></span>sell side / failed &nbsp;<span class="k" style="background:var(--mu)"></span>no data / skipped<br><br><span class="note">Updates live. Tap another coin in the network to switch.</span></div>';}
+function renderScoreFlow(){const body=$("sf-body");if(!body)return;const eng=sfEngNow();
+  const sel=$("sf-sym"),syms=Object.keys(inst).sort(),h=syms.map(s=>'<option value="'+esc(s)+'">'+esc(s)+'</option>').join("");if(sel.dataset.h!==h){sel.innerHTML=h;sel.dataset.h=h;}if(sel.value!==selected&&inst[selected])sel.value=selected;
+  $("sf-eng").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===eng?"true":"false"));
+  if(eng==="donchian"&&!donState[selected]&&M16.core.includes(selected)&&mode==="live"&&!donBusy&&Date.now()-donLastPoll>60e3)pollDonchianLive();
+  const T=eng==="donchian"?sfDonTrace(selected):sfScanTrace(selected);
+  const html=T.note?'<div class="sf-note">'+esc(T.note)+'</div>':'<div class="sf-wrap">'+sfSvg(T)+sfSide(T,eng)+'</div>';
+  setText($("pSF-sub"),selected+" · "+(eng==="donchian"?"M16 4h breakout":"360° score")+(T.verdict?" · "+T.verdict.t.toLowerCase():""));
+  if(body.dataset.sig!==html){body.dataset.sig=html;body.innerHTML=html;}}
 /* ---------- 7. risk engine (enforced on every journal entry, paper and v5 auto-trading alike) ---------- */
 /* kind: SPOT | PERP. Fees in bps of traded value, GST on fees (Indian venues), TDS on spot sells (India, VDA). Funding is not included. */
 function costs(kind,buyVal,sellVal){const C=cfg.cost;const bps=kind==="SPOT"?+C.spotBps:+C.perpBps;
@@ -1757,7 +2024,7 @@ function riskState(){const R=cfg.risk,cap=+R.capital||0,today=ut(now()).day;
   const closedAll=mine.filter(e=>e.status==="closed").sort((a,b)=>(a.exitT||0)-(b.exitT||0));let eqc=0,peak=0;closedAll.forEach(e=>{eqc+=e.netPnl||0;peak=Math.max(peak,eqc);});
   const H=hwm[mode];if(H&&isFinite(H.peak))peak=Math.max(peak,H.peak);const eq=eqc+unreal;
   if(!unk&&eq>peak+0.005&&!btActive){peak=eq;hwm[mode]={peak:eq,at:Date.now()};store.set("hwm",hwm);}
-  const dd=Math.max(0,peak-eq),maxDD=cap*(+R.maxDrawdownPct||0)/100;
+  const dd=Math.max(0,peak-eq),maxDD=cap*(isDon()?M16.killPct:+R.maxDrawdownPct||0)/100; /* v7.2: M16 was validated with a 30% kill switch; at 10% its normal 17.7% drawdown would stop it */
   const hit=maxLoss-used<=0?"daily loss limit":maxDD>0&&dd>=maxDD?"drawdown limit":null;const L=breach[mode];
   if(hit&&!btActive&&!(L&&L.day===today)){breach[mode]={day:today,why:hit,at:Date.now()};store.set("breach",breach);}
   const latched=breach[mode]&&breach[mode].day===today?breach[mode]:null;
@@ -1782,16 +2049,21 @@ function optLiveChecks(plan){const out=[],sev=mode==="live"?"no":"wa",o=cfg.opt;
   return out;}
 /* plan = {type:"SPOT"|"PERP"|"OPT", sym, dir, entry, stop, target, qty?, maxLossPerLot (OPT), premiumPerLot (OPT), liq (OPT), signal} */
 function checkPlan(plan){
-  const R=cfg.risk,S=riskState(),ck=[];const add=(s,t)=>ck.push({s,t});const reg=ctxNow().r;
+  const R0=cfg.risk,S=riskState(),ck=[];const add=(s,t)=>ck.push({s,t});const reg=ctxNow().r;
+  /* v7.2: an M16 signal is sized and limited exactly as in the validation: 0.5% of current equity (capital + closed P&L), max 3 open,
+     gross exposure up to 2x, 30% kill switch; the scanner-only sector cap, trades-per-day cap and high-volatility cut do not apply */
+  const don=!!plan.don,R=don?Object.assign({},R0,{riskPerp:M16.riskPct,maxOpen:M16.maxOpen,maxExposurePct:M16.maxLev*100,maxTrades:1e9,maxPerSector:0,maxDrawdownPct:M16.killPct}):R0;
   const riskPct=plan.type==="SPOT"?R.riskSpot:plan.type==="PERP"?R.riskPerp:R.riskOpt;
-  let budget=S.cap*(+riskPct||0)/100*reg.sizeMult;if(reg.sizeMult<1)add("wa","High volatility: risk budget cut to "+Math.round(reg.sizeMult*100)+"%");
+  const eqNow=don?S.cap+(S.eq-S.unreal):S.cap,sizeMult=don?1:reg.sizeMult;
+  let budget=eqNow*(+riskPct||0)/100*sizeMult;if(sizeMult<1)add("wa","High volatility: risk budget cut to "+Math.round(reg.sizeMult*100)+"%");
+  if(don)add("ok","M16 rules: risk "+M16.riskPct+"% of equity "+usd(eqNow,2)+", max "+M16.maxOpen+" open, exposure ≤ "+M16.maxLev+"×, kill switch "+M16.killPct+"%");
   budget=Math.min(budget,Math.max(0,S.remain));
   if(!(S.cap>0))add("no","Set trading capital in Settings");
   if(S.latched&&S.remain>0&&!(S.maxDD>0&&S.dd>=S.maxDD))add("no","The "+S.latched.why+" was reached earlier this UTC day ("+tstr(S.latched.at)+"): no new entries until 00:00 UTC");
   if(S.unk)add(mode==="live"?"no":"wa",S.unk+" open position"+(S.unk>1?"s":"")+" cannot be marked (no fresh quote): daily-loss and drawdown room cannot be verified");
   if(S.remain<=0)add("no","Daily loss limit reached ("+usd(S.used)+" of "+usd(S.maxLoss)+"): no new trades this UTC day");else add("ok","Daily loss room "+usd(S.remain));
-  if(S.open.length>=+R.maxOpen)add("no","Max open positions ("+R.maxOpen+") reached");else add("ok","Open positions "+S.open.length+" of "+R.maxOpen);
-  if(S.trades>=+R.maxTrades)add("no","Max trades per day ("+R.maxTrades+") reached");
+  if(+R.maxOpen>0&&S.open.length>=+R.maxOpen)add("no","Max open positions ("+R.maxOpen+") reached");else add("ok","Open positions "+S.open.length+(+R.maxOpen>0?" of "+R.maxOpen:" (no limit)"));
+  if(+R.maxTrades>0&&S.trades>=+R.maxTrades)add("no","Max trades per day ("+R.maxTrades+") reached");
   if(plan.type==="SPOT"&&plan.dir<0)add("no","Spot cannot be shorted: use a perpetual for a short");
   let perUnit=null,units=0,notional=0,step=1;
   let spec=null;
@@ -1804,16 +2076,24 @@ function checkPlan(plan){
       if(sp<cfg.sig.minStopPct||sp>cfg.sig.maxStopPct)add("wa","Stop distance "+fmt(sp,2)+"% is outside the "+cfg.sig.minStopPct+"–"+cfg.sig.maxStopPct+"% band");}
     if(plan.target>0&&(plan.dir>0?plan.target<=plan.entry:plan.target>=plan.entry))add("no","Target must be on the profit side of entry");
     if(!(plan.target>0))add("wa","No target set: define an exit condition in the rationale");
-    if(perUnit){units=floorStep(budget/perUnit,step);if(units<step)add("no","The smallest size step ("+fmtQ(step)+") risks "+usd(perUnit*step,2)+", above the "+usd(budget)+" budget");
+    /* v7.2: the risk budget also pays the round-trip charges, so a stop-out loses about the planned amount (a BNB stop with $40 planned lost $57.59) */
+    const feeUnit=plan.type==="PERP"&&plan.entry>0?plan.entry*costPct()/100:0;
+    if(perUnit){units=floorStep(budget/(perUnit+feeUnit),step);if(units<step)add("no","The smallest size step ("+fmtQ(step)+") risks "+usd((perUnit+feeUnit)*step,2)+" incl. charges, above the "+usd(budget)+" budget");
+      if(feeUnit>0)add("ok","Risk "+usd(units*(perUnit+feeUnit),2)+" = stop distance "+usd(units*perUnit,2)+" + round-trip charges "+usd(units*feeUnit,2));
+      /* v7.2: one position is never bigger than maxPosPct of capital (default 100%). With a tight stop the 1% risk budget alone sized a single
+         trade at 2.5× the account, so a jump through the stop could lose far more than the planned risk. */
+      const posPct=+R.maxPosPct||100,byPos=floorStep(S.cap*posPct/100/plan.entry,step);
+      if(units>=step&&byPos<units){if(byPos<step)add("no","Max position size ("+posPct+"% of capital = "+usd(S.cap*posPct/100)+") is below one size step");
+        else add("wa","Size capped at "+fmtQ(byPos)+" ("+usd(byPos*plan.entry)+") by the "+posPct+"% max position size; risk "+usd(byPos*perUnit,2)+" instead of "+usd(units*perUnit,2));units=byPos;}
       const room=S.cap*(+R.maxExposurePct||0)/100-S.expo,byExp=floorStep(Math.max(0,room)/plan.entry,step);
-      if(units>=step&&byExp<units){if(byExp<step)add("no","Exposure limit reached ("+usd(S.expo)+" open)");else add("wa","Size capped at "+fmtQ(byExp)+" by the "+R.maxExposurePct+"% exposure limit (risk budget allowed "+fmtQ(units)+")");units=byExp;}
+      if(units>=step&&byExp<units){if(byExp<step||byExp<units*0.5)add("no","Exposure limit: room for only "+usd(byExp*plan.entry)+" ("+usd(S.expo)+" open of "+usd(S.cap*(+R.maxExposurePct||0)/100)+"), less than half the planned size: skipped");else add("wa","Size capped at "+fmtQ(byExp)+" by the "+R.maxExposurePct+"% exposure limit (risk budget allowed "+fmtQ(units)+")");units=byExp;}
       notional=units*plan.entry;
       if(spec&&units>=step){if(spec.minQty&&units<spec.minQty-1e-12)add("no","Size "+fmtQ(units)+" is below the exchange minimum "+fmtQ(spec.minQty)+" "+plan.sym);
         if(spec.minNotional&&units*plan.entry<spec.minNotional)add("no","Order value "+usd(units*plan.entry,2)+" is below the exchange minimum "+usd(spec.minNotional,2));}}
     if(plan.type==="PERP"){const q=inst[plan.sym];if(q&&q.fund!=null){const f=q.fund*100,pay=plan.dir>0?f>0:f<0;
       if(Math.abs(f)>=0.05)add("wa","Funding "+sgn(f,4)+"% per 8h: "+(pay?"this side pays":"this side receives"));
-      const nowM=ut(now()).m,exM=toMin(cfg.sig.exitBy)||1425;let nf=0;for(let fm=480;fm<1440;fm+=480)if(fm>nowM&&fm<=exM)nf++;
-      if(units>0)add(nf&&pay?"wa":"ok","Funding to the "+cfg.sig.exitBy+" UTC exit: "+nf+" settlement"+(nf===1?"":"s")+" ≈ "+usd(Math.abs(units*plan.entry*q.fund*nf),2)+(nf?(pay?" paid":" received"):"")+" at the current rate (estimate; rates change)");}
+      const nowM=ut(now()).m,exM=isOff(cfg.sig.exitBy)?nowM+(+cfg.sig.maxHold||180):(toMin(cfg.sig.exitBy)||1425);let nf=0;for(let fm=480;fm<1440;fm+=480)if(fm>nowM&&fm<=exM)nf++;
+      if(units>0)add(nf&&pay?"wa":"ok","Funding until "+(isOff(cfg.sig.exitBy)?"max hold ("+(+cfg.sig.maxHold||180)+" min)":"the "+cfg.sig.exitBy+" UTC exit")+": "+nf+" settlement"+(nf===1?"":"s")+" ≈ "+usd(Math.abs(units*plan.entry*q.fund*nf),2)+(nf?(pay?" paid":" received"):"")+" at the current rate (estimate; rates change)");}
       else add("wa","Funding rate unknown: holding cost not estimated");}}
   else{perUnit=plan.maxLossPerLot;if(!(perUnit>0)||!isFinite(perUnit))add("no","Strategy has undefined (unlimited) risk: only defined-risk structures are allowed");
     else{units=Math.floor(budget/perUnit);if(units<1)add("no","One lot risks "+usd(perUnit)+", above the "+usd(budget)+" budget");}
@@ -1867,13 +2147,13 @@ function checkPlan(plan){
 const TRADE={key:"",secret:""}; /* trading key: memory only, never stored, hashed, exported or logged */
 const TRADE_PATHS=[["GET",/^\/v2\/wallet\/balances$/],["GET",/^\/v2\/positions\/margined$/],["GET",/^\/v2\/orders\/\d+$/],["POST",/^\/v2\/orders$/],["PUT",/^\/v2\/orders\/bracket$/],
   ["DELETE",/^\/v2\/orders\/all$/],["POST",/^\/v2\/products\/\d+\/orders\/leverage$/],["GET",/^\/v2\/fills$/]]; /* v6: fills (read-only) to price exchange-side exits */
-const AUTO={on:false,venue:"paper",startedAt:null,stopWhy:null,log:[],pos:{},orders:0,errs:0,helper:null,armedLive:false,levSet:{},recon:null,lastRecon:null,unknown:{},busy:{},
+const AUTO={on:false,venue:"paper",startedAt:null,stopWhy:null,log:(()=>{const l=store.get("botLog",[]);return Array.isArray(l)?l.slice(0,200):[];})(),pos:{},orders:0,errs:0,helper:null,armedLive:false,levSet:{},recon:null,lastRecon:null,unknown:{},busy:{},
   backoffUntil:0,hFail:0,alarm:null}; /* v6: rate-limit back-off, helper-down alarm */
 /* v6: loud alarm when the helper or the exchange stops answering on testnet/live: red pill, tab title and a beep (best effort) */
 function autoAlarm(on,why){if(on){if(!AUTO.alarm){AUTO.alarm={why,at:Date.now(),title:document.title};document.title="⚠ HELPER DOWN · "+AUTO.alarm.title;}AUTO.alarm.why=why;
     try{const A=window.AudioContext||window.webkitAudioContext;if(A){const c=autoAlarm.ctx=autoAlarm.ctx||new A(),o=c.createOscillator(),g=c.createGain();o.frequency.value=880;g.gain.value=0.15;o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+0.4);}}catch(e){}}
   else if(AUTO.alarm){document.title=AUTO.alarm.title;AUTO.alarm=null;}dirty.all=true;}
-function botLog(txt,kind){const e={t:Date.now(),txt:redactT(txt),kind:kind||"info"};AUTO.log.unshift(e);if(AUTO.log.length>200)AUTO.log.pop();
+function botLog(txt,kind){const e={t:Date.now(),txt:redactT(txt),kind:kind||"info"};AUTO.log.unshift(e);if(AUTO.log.length>200)AUTO.log.pop();store.set("botLog",AUTO.log.slice(0,200)); /* v7.2: kept across reloads */
   pushTape({t:now(),sym:"",kind:kind==="err"?"risk":"sys",txt:"AUTO · "+e.txt});dirty.all=true;}
 function redactT(t){let s=redact(t);["key","secret"].forEach(k=>{const v=TRADE[k];if(v&&v.length>=4)s=s.split(v).join("•••");});return s;}
 function venueName(v){return v==="live"?"Delta LIVE (real money)":v==="testnet"?"Delta testnet (test money)":"Paper (no orders)";}
@@ -1898,19 +2178,22 @@ function autoCooldown(){const n=+cfg.sig.lossCool||0;if(n<=0)return null;const t
 function autoTodayOrders(){const tag=AUTO.venue,day=ut(now()).day;return journal.filter(e=>e.auto===tag&&e.entryDay===day).length;}
 function autoOnSignal(t){if(!AUTO.on||btActive)return;const tag=AUTO.venue==="paper"?"paper":AUTO.venue;
   if(AUTO.venue!=="paper"&&mode!=="live"){botLog("Signal "+t.sym+" ignored: "+venueName(AUTO.venue)+" needs Live data mode","err");return;}
-  const cd=autoCooldown();if(cd){t.autoNote="cooldown after "+cfg.sig.lossCool+" losses until "+tstr(cd)+" UTC";botLog(t.sym+" not taken: "+t.autoNote);return;}
+  const don=!!(t.ex&&t.ex.donchian);const cd=don?null:autoCooldown();if(cd){ /* v7.2: M16 takes every signal; a 2-loss pause would skip trades the validation took (it wins ~31%, so loss pairs are normal) */t.autoNote="cooldown after "+cfg.sig.lossCool+" losses until "+tstr(cd)+" UTC";botLog(t.sym+" not taken: "+t.autoNote);return;}
   if(AUTO.venue!=="paper"&&autoTodayOrders()>=+cfg.exec.maxOrdersDay){stopAuto("max orders per day ("+cfg.exec.maxOrdersDay+") reached");return;}
   if(AUTO.venue!=="paper"&&Date.now()<AUTO.backoffUntil){t.autoNote="rate-limit back-off";botLog(t.sym+" not taken: exchange rate-limit back-off until "+tstr(AUTO.backoffUntil)+" UTC");return;}
   if(AUTO.venue!=="paper"&&AUTO.alarm){t.autoNote="helper not answering";botLog(t.sym+" not taken: "+AUTO.alarm.why,"err");return;}
-  const r=checkPlan({type:"PERP",sym:t.sym,dir:t.dir,entry:t.entry,stop:t.stop,target:null,scan:true});
+  const r=checkPlan({type:"PERP",sym:t.sym,dir:t.dir,entry:t.entry,stop:t.stop,target:null,scan:true,don});
   const no=r.checks.filter(c=>c.s==="no").map(c=>c.t);
   if(!r.ok){t.autoNote="not taken: "+no.join("; ");botLog(t.sym+" "+(t.dir>0?"long":"short")+" not taken: "+no.join("; "));
+    /* v7.2: a signal the bot did not take releases its coin at once (it used to sit there as a tracked "signal only" trade for up to 3 h,
+       so the coin could not signal again even when there was room) */
+    t.state="NOT TAKEN";t.reason=t.autoNote;if(scanOpen[t.sym]===t)delete scanOpen[t.sym];donSave();
     const S=riskState();if(S.latched||S.maxDD>0&&S.dd>=S.maxDD)stopAuto((S.latched?S.latched.why:"drawdown limit")+" reached");return;}
   const ts=now(),e={id:"J"+Date.now().toString(36)+Math.floor(Math.random()*1e4).toString(36),mode,type:"PERP",sym:t.sym,dir:t.dir,qty:r.qty,lot:1,entry:t.entry,stop:t.stop,initStop:t.initStop,target:null,
     rationale:t.rationale,inval:t.inval,entryT:ts,entryDay:ut(ts).day,status:"open",riskAmt:r.riskAmt,notional:r.notional,signalId:t.id,signalT:t.t,plannedRR:null,auto:tag,score:t.score};
   t.jid=e.id;
   if(AUTO.venue==="paper"){const sl=(+cfg.cost.slipBps||0)/1e4;e.entry=t.entry*(1+t.dir*sl);e.notional=e.qty*e.entry;e.riskAmt=Math.abs(e.entry-t.stop)*e.qty;e.fillSrc="signal price + "+cfg.cost.slipBps+" bps slippage (paper)"; /* v6 */
-    journal.push(e);store.set("journal",journal);botLog("PAPER "+(t.dir>0?"LONG ":"SHORT ")+fmtQ(r.qty)+" "+t.sym+" @ "+fmt(t.entry)+" stop "+fmt(t.stop)+" · risk "+usd(r.riskAmt,2));return;}
+    journal.push(e);store.set("journal",journal);botLog("PAPER "+(t.dir>0?"LONG ":"SHORT ")+fmtQ(e.qty)+" "+t.sym+" @ "+fmt(e.entry)+" (signal "+fmt(t.entry)+" + slippage) stop "+fmt(t.stop)+" · risk "+usd(e.riskAmt,2)+" · size "+usd(e.notional,0));return;}
   execEntry(t,e,r).catch(err=>{AUTO.errs++;botLog("Order for "+t.sym+" failed: "+friendly(err),"err");t.autoNote="order failed";if(AUTO.errs>=+cfg.exec.maxErr)stopAuto(AUTO.errs+" order errors");});}
 async function execEntry(t,e,r){const p=deltaProd(t.sym);if(!p||!p.id)throw new Error("Delta product spec for "+t.sym+" not loaded (press Fetch)");if(AUTO.busy[t.sym])throw new Error("an order for "+t.sym+" is already in flight");
   const cv=+p.contract_value,tick=+p.tick_size;if(!(cv>0))throw new Error("contract value unknown for "+t.sym);
@@ -1985,16 +2268,25 @@ async function startAuto(){const v=cfg.exec.venue;const m=$("au-msg");const say=
     catch(e){say("Balance check through the helper failed: "+friendly(e),"dn");return;}
     if(v==="live"&&!AUTO.armedLive){openArm();return;}}
   AUTO.on=true;AUTO.venue=v;AUTO.startedAt=Date.now();AUTO.stopWhy=null;AUTO.errs=0;
+  if(v==="paper")store.set("autoRun",{venue:"paper",strat:cfg.sig.strat,at:AUTO.startedAt}); /* v7.2: a paper bot resumes by itself after a reload */
   if(v!=="paper"){if(AUTO.recon)clearInterval(AUTO.recon);AUTO.recon=setInterval(autoReconcile,15000);autoReconcile();}
-  botLog("STARTED · "+venueName(v)+" · risk "+cfg.risk.riskPerp+"% per trade, daily loss "+cfg.risk.maxDailyLossPct+"%, drawdown stop "+cfg.risk.maxDrawdownPct+"%, max "+cfg.risk.maxOpen+" open, "+(v==="paper"?"":"max "+cfg.exec.maxContracts+" contracts/order, leverage "+cfg.exec.leverage+"×"));
+  if(isDon())botLog("STARTED · "+venueName(v)+" · M16 4h Donchian on "+M16.core.join(", ")+" · risk "+M16.riskPct+"% of equity per trade, max "+M16.maxOpen+" open, exposure ≤ "+M16.maxLev+"×, kill switch "+M16.killPct+"%, daily loss stop "+cfg.risk.maxDailyLossPct+"% (extra safety), stop 2× ATR, trail 5× ATR, max hold 30 days");
+  else botLog("STARTED · "+venueName(v)+" · risk "+cfg.risk.riskPerp+"% per trade, daily loss "+cfg.risk.maxDailyLossPct+"%, drawdown stop "+cfg.risk.maxDrawdownPct+"%, max open "+limTxt(cfg.risk.maxOpen)+", trades/day "+limTxt(cfg.risk.maxTrades)+", "+(v==="paper"?"":"max "+cfg.exec.maxContracts+" contracts/order, leverage "+cfg.exec.leverage+"×"));
   say("Running: "+venueName(v)+".","up");dirty.all=true;}
 function openArm(){const C=cfg.risk,E=cfg.exec;openModal("Start LIVE trading with real money",'<div class="note">The bot will place real market orders on Delta Exchange India with these limits:</div><dl class="kv" style="margin:6px 0">'+
   '<dt>Trading capital</dt><dd>'+usd(C.capital,2)+'</dd><dt>Risk per trade</dt><dd>'+C.riskPerp+'% = '+usd(C.capital*C.riskPerp/100,2)+'</dd><dt>Daily loss stop</dt><dd>'+C.maxDailyLossPct+'% = '+usd(C.capital*C.maxDailyLossPct/100,2)+'</dd>'+
-  '<dt>Kill switch (drawdown)</dt><dd>'+C.maxDrawdownPct+'% = '+usd(C.capital*C.maxDrawdownPct/100,2)+'</dd><dt>Max open · max trades/day</dt><dd>'+C.maxOpen+' · '+C.maxTrades+'</dd><dt>Max contracts/order · leverage</dt><dd>'+E.maxContracts+' · '+E.leverage+'×</dd></dl>'+
+  '<dt>Kill switch (drawdown)</dt><dd>'+C.maxDrawdownPct+'% = '+usd(C.capital*C.maxDrawdownPct/100,2)+'</dd><dt>Max open · max trades/day</dt><dd>'+limTxt(C.maxOpen)+' · '+limTxt(C.maxTrades)+'</dd><dt>Max contracts/order · leverage</dt><dd>'+E.maxContracts+' · '+E.leverage+'×</dd></dl>'+
   '<div class="note">Losses are possible on every trade. Untested against the live Delta API: run it on testnet first. Type <b>LIVE</b> to confirm.</div><div class="fld"><input id="arm-in" autocomplete="off"></div>'+
   '<div style="display:flex;gap:6px"><button class="btn warn" id="arm-ok" type="button">Start live trading</button><button class="btn" id="arm-x" type="button">Cancel</button></div>');
   $("arm-x").onclick=closeModal;$("arm-ok").onclick=()=>{if($("arm-in").value.trim()!=="LIVE"){$("arm-in").focus();return;}AUTO.armedLive=true;closeModal();startAuto();};}
-function stopAuto(why){if(!AUTO.on)return;AUTO.on=false;AUTO.stopWhy=why||"stopped by you";botLog("STOPPED · "+AUTO.stopWhy+(Object.keys(AUTO.pos).length?" · "+Object.keys(AUTO.pos).length+" open position(s) still managed until they exit":""),why?"err":"info");dirty.all=true;}
+function stopAuto(why){if(!AUTO.on)return;AUTO.on=false;store.set("autoRun",null);AUTO.stopWhy=why||"stopped by you";botLog("STOPPED · "+AUTO.stopWhy+(Object.keys(AUTO.pos).length?" · "+Object.keys(AUTO.pos).length+" open position(s) still managed until they exit":""),why?"err":"info");dirty.all=true;}
+/* v7.2: close every open paper position that is in profit after charges, at the current price (the bot keeps running) */
+function bookProfitsNow(){let n=0,sum=0;const m=$("au-msg");
+  journal.filter(e=>e.status==="open"&&e.mode===mode&&e.type!=="OPT").forEach(e=>{const k=netMark(e);if(!k||!(k.net>0))return;const t=Object.values(scanOpen).find(x=>x.jid===e.id);
+    const before=e.status;if(t&&e.auto==="paper"){scanExit(t,k.px,"book",now());}else if(!t){closeJournal(e,k.px*(1-e.dir*(+cfg.cost.slipBps||0)/1e4),"PROFIT BOOKED by hand (paper: less slippage)");}
+    if(before==="open"&&e.status==="closed"){n++;sum+=e.netPnl||0;}});
+  const txt=n?"Booked "+n+" trade"+(n>1?"s":"")+": net "+usdS(sum,2)+" (after fees and slippage)":"No open trade is in profit after charges right now.";botLog("BOOK PROFITS NOW · "+txt);
+  if(m){m.className="msg "+(n?"up":"");m.textContent=txt;}dirty.all=true;}
 async function stopAndCloseAll(){stopAuto("stopped by you (close all)");const syms=Object.keys(scanOpen);
   for(const s of syms){const t=scanOpen[s];const px=inst[s]&&inst[s].ltp;if(t)scanExit(t,px||t.entry,"manual",now());}
   for(const s of Object.keys(AUTO.pos)){try{await execClose(s,"manual");}catch(e){botLog("CLOSE "+s+" FAILED: "+friendly(e)+": close it on Delta","err");}}}
@@ -2002,7 +2294,8 @@ async function stopAndCloseAll(){stopAuto("stopped by you (close all)");const sy
 function renderAuto(){const el=$("v-auto");if(!el||el.hidden)return;const sg=cfg.sig,E=cfg.exec,C=cfg.risk;
   if(!el.dataset.built){el.dataset.built="1";el.innerHTML='<div class="au-top"><span id="au-pill" class="au-pill"></span>'+
     '<label class="lb" for="au-strat">Engine</label><select class="s" id="au-strat"><option value="scan">360° Scanner (5m multi-factor + 3-stage ratchet)</option><option value="donchian">4h Donchian Breakout (CXVAL validated 55-bar)</option></select><label class="lb" for="au-venue">Execution</label><select class="s" id="au-venue"><option value="paper">Paper (no orders)</option><option value="testnet"'+(MOBILE_PAPER?' disabled':'')+'>Delta testnet (test money)'+(MOBILE_PAPER?' · needs computer':'')+'</option><option value="live"'+(LIVE_LOCKED?' disabled':'')+'>Delta LIVE (real money)'+(LIVE_LOCKED?' · locked in v6':'')+'</option></select>'+
-    '<button class="btn pri" id="au-start" type="button">▶ Start auto-trading</button><button class="btn" id="au-stop" type="button">■ Stop</button><button class="btn warn" id="au-kill" type="button">■ Stop + close all</button><button class="btn" id="au-reset" type="button">↺ Reset paper</button><button class="btn" id="au-loose" type="button">⚡ Loose filters (paper test)</button><span class="msg" id="au-msg"></span></div>'+
+    '<button class="btn pri" id="au-start" type="button">▶ Start auto-trading</button><button class="btn" id="au-stop" type="button">■ Stop</button><button class="btn warn" id="au-kill" type="button">■ Stop + close all</button><button class="btn pri" id="au-book" type="button">✓ Book profits now</button><button class="btn" id="au-reset" type="button">↺ Reset paper</button><button class="btn" id="au-loose" type="button">⚡ Loose filters (paper test)</button><span class="msg" id="au-msg"></span></div>'+
+    '<div class="au-quick" id="au-quick"><span class="lb">Max size per trade</span><div class="seg" data-q="maxPosPct">'+[25,50,100,200].map(v=>'<button type="button" data-v="'+v+'">'+v+'%</button>').join("")+'</div><span class="lb">Risk per trade</span><div class="seg" data-q="riskPerp">'+[0.5,1,2].map(v=>'<button type="button" data-v="'+v+'">'+v+'%</button>').join("")+'</div><span class="note" id="au-quick-note"></span></div>'+
     '<div class="au-grid"><div class="fbox"><h3>Market mood</h3><div id="au-mood"></div></div><div class="fbox"><h3>Safety limits</h3><div id="au-caps"></div></div>'+
     '<div class="fbox"><h3>Trading key (testnet / live only)</h3><div class="note">Create a Delta key with <b>trading</b> permission and <b>no withdrawal</b>, restricted to your IP. It stays in this tab\'s memory only and is never saved.</div>'+
     '<div class="fld"><label for="au-key">API key</label><input id="au-key" type="password" autocomplete="off"></div><div class="fld"><label for="au-sec">API secret</label><input id="au-sec" type="password" autocomplete="off"></div>'+
@@ -2014,31 +2307,61 @@ function renderAuto(){const el=$("v-auto");if(!el||el.hidden)return;const sg=cfg
     $("au-strat").onchange=()=>{if(AUTO.on){$("au-strat").value=cfg.sig.strat;$("au-msg").textContent="Stop the bot before switching strategy engine.";return;}cfg.sig.strat=$("au-strat").value;saveCfg();if(cfg.sig.strat==="donchian"&&mode==="live")pollDonchianLive();dirty.all=true;renderAuto();};
     $("au-venue").value=E.venue;$("au-venue").onchange=()=>{if(AUTO.on){$("au-venue").value=AUTO.venue;$("au-msg").textContent="Stop first to change the execution venue.";return;}
       if(MOBILE_PAPER&&$("au-venue").value!=="paper"){$("au-venue").value="paper";$("au-msg").className="msg dn";$("au-msg").textContent=MOBILE_WHY;return;}if(LIVE_LOCKED&&$("au-venue").value==="live"){$("au-venue").value="paper";$("au-msg").className="msg dn";$("au-msg").textContent=LIVE_LOCK_WHY;return;}cfg.exec.venue=$("au-venue").value;saveCfg();dirty.all=true;renderAuto();};
-    $("au-start").onclick=startAuto;$("au-stop").onclick=()=>stopAuto();$("au-kill").onclick=stopAndCloseAll;$("au-reset").onclick=mobResetPaper;$("au-loose").onclick=mobLooseToggle;mobLooseLabel();
+    $("au-start").onclick=startAuto;$("au-stop").onclick=()=>stopAuto();$("au-kill").onclick=stopAndCloseAll;$("au-book").onclick=bookProfitsNow;
+    $("au-quick").onclick=ev=>{const b=ev.target.closest("button[data-v]");if(!b)return;const g=b.parentElement.dataset.q;if(btActive){$("au-quick-note").textContent="A backtest is running: try again after it finishes";return;}
+      const v=+b.dataset.v;cfg.risk[g]=v;saveCfg();botLog((g==="maxPosPct"?"Max size per trade":"Risk per trade")+" set to "+v+"%"+(g==="maxPosPct"?" = "+usd(cfg.risk.capital*v/100,0):" = "+usd(cfg.risk.capital*v/100,0)+" per trade")+" (applies to the next trade)");dirty.all=true;renderAuto();};$("au-reset").onclick=mobResetPaper;$("au-loose").onclick=mobLooseToggle;mobLooseLabel();
     $("au-key").value=TRADE.key;$("au-sec").value=TRADE.secret;const ki=()=>{TRADE.key=$("au-key").value.trim();TRADE.secret=$("au-sec").value.trim();};$("au-key").oninput=ki;$("au-sec").oninput=ki;
     $("au-forget").onclick=()=>{TRADE.key="";TRADE.secret="";$("au-key").value="";$("au-sec").value="";$("au-hmsg").textContent="Trading key cleared from memory.";};
     $("au-helper").onclick=async()=>{const h=$("au-hmsg");h.className="msg";h.textContent="Checking…";try{const s=await helperStatus();h.className="msg up";h.textContent="Helper "+(s.version||"")+": "+(s.trade?"trading ON":"read-only")+" · venue "+s.venue+" · max "+s.maxContracts+" contracts/order · max leverage "+s.maxLeverage+"×";}catch(e){h.className="msg dn";h.textContent=friendly(e)+" · start crypto_trade_helper.py --trade --testnet";}};
     $("au-uni").onclick=loadTopUniverse;}
   const pill=$("au-pill");setText(pill,AUTO.alarm?"⚠ "+AUTO.alarm.why:AUTO.on?"RUNNING · "+venueName(AUTO.venue):AUTO.stopWhy?"STOPPED · "+AUTO.stopWhy:"OFF",AUTO.alarm?"au-pill live":AUTO.on?(AUTO.venue==="live"?"au-pill live":"au-pill on"):"au-pill");
   if($("au-strat"))$("au-strat").value=sg.strat==="donchian"?"donchian":"scan";
+  {const C=cfg.risk;$("au-quick").querySelectorAll(".seg").forEach(s=>s.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.v===+C[s.dataset.q]?"true":"false")));
+    setText($("au-quick-note"),"= up to "+usd(C.capital*(+C.maxPosPct||100)/100,0)+" per trade · risk "+usd(C.capital*(+C.riskPerp||0)/100,0)+" if the stop hits · applies to the next trade"+(DISK?(DISK.lastErr?" · ⚠ disk save failed ("+DISK.lastErr+")":" · 💾 saved to disk"+(DISK.lastOk?" "+istT(DISK.lastOk)+" IST":"")):" · browser memory only"));}
   $("au-start").disabled=AUTO.on||(sg.strat!=="scan"&&sg.strat!=="donchian");$("au-stop").disabled=!AUTO.on;
   const md=scanMood(true);setHTML($("au-mood"),'<div class="v1 '+(md.long?"up":md.short?"dn":"mu")+'" style="font:600 15px var(--f-num)">'+(md.bias==null?"UNAVAILABLE":md.pause?"PAUSE (volatility spike)":md.long?"LONGS ALLOWED":md.short?"SHORTS ALLOWED":"NO TRADE (mixed)")+' <span class="note">bias '+(md.bias==null?"—":sgn(md.bias,0))+' of ±3 · needs ±'+sg.moodTh+'</span></div>'+
     (md.bias==null?'<div class="note">'+esc(md.why.join("; "))+'</div>':'<table class="t">'+md.parts.map(p=>'<tr><td>'+esc(p.k)+'</td><td class="'+(p.v>0?"up":p.v<0?"dn":"mu")+'">'+esc(p.txt)+'</td></tr>').join("")+'</table>'));
   const cd=autoCooldown();
   setHTML($("au-caps"),'<dl class="kv"><dt>Capital</dt><dd>'+usd(C.capital,2)+'</dd><dt>Risk per trade</dt><dd>'+C.riskPerp+'% = '+usd(C.capital*C.riskPerp/100,2)+'</dd><dt>Daily loss stop</dt><dd>'+C.maxDailyLossPct+'% = '+usd(C.capital*C.maxDailyLossPct/100,2)+'</dd>'+
-    '<dt>Kill switch (drawdown)</dt><dd>'+C.maxDrawdownPct+'%</dd><dt>Max open · trades/day</dt><dd>'+C.maxOpen+' · '+C.maxTrades+'</dd><dt>Cooldown</dt><dd>'+(+sg.lossCool?sg.coolMin+' min after '+sg.lossCool+' losses in a row'+(cd?' · <span class="am">active until '+tstr(cd)+' UTC</span>':''):'off')+'</dd>'+
+    '<dt>Kill switch (drawdown)</dt><dd>'+C.maxDrawdownPct+'%</dd><dt>Max open · trades/day</dt><dd>'+limTxt(C.maxOpen)+' · '+limTxt(C.maxTrades)+'</dd><dt>Cooldown</dt><dd>'+(+sg.lossCool?sg.coolMin+' min after '+sg.lossCool+' losses in a row'+(cd?' · <span class="am">active until '+tstr(cd)+' UTC</span>':''):'off')+'</dd>'+
     '<dt>Round-trip charges</dt><dd>'+fmt(costPct(),3)+'% (fees '+cfg.cost.perpBps+' bps × 2 + GST '+cfg.cost.gst+'% + slippage '+cfg.cost.slipBps+' bps × 2)</dd><dt>Charges lock at</dt><dd>+'+fmt(+sg.lockMult*costPct(),3)+'% → stop to entry + '+fmt(costPct()+(+sg.lockBuf||0),3)+'%</dd>'+
     '<dt>Trailing</dt><dd>gives back '+sg.giveBack+'% of peak gain'+(+sg.fadeEma?' · fade exit below EMA '+sg.fadeEma:'')+'</dd><dt>Orders (testnet/live)</dt><dd>max '+E.maxContracts+' contracts · '+E.leverage+'× · '+E.maxOrdersDay+'/day · stop after '+E.maxErr+' errors</dd>'+
-    '<dt>Entry gates (v6)</dt><dd>no chasing beyond '+sg.chaseZ+'σ from VWAP · expected move ≥ '+sg.edgeMult+'× charges · stop within '+sg.liqSafety+'% of liquidation distance · no paying-side entries '+sg.fundWin+' min before funding · max '+sg.maxPerCoinDay+' per coin/day</dd></dl>'+
+    /* v7.2: one short row per gate ("off" when 0) instead of one long line that stretched the box sideways */
+    '<dt>Max one position</dt><dd>'+(+C.maxPosPct||100)+'% = '+usd(C.capital*(+C.maxPosPct||100)/100,0)+'</dd>'+
+    '<dt>No chasing</dt><dd>'+(+sg.chaseZ>0?'within '+sg.chaseZ+'σ of VWAP':'off')+'</dd>'+
+    '<dt>Move pays charges</dt><dd>'+(+sg.edgeMult>0?'≥ '+sg.edgeMult+'× charges':'off')+'</dd>'+
+    '<dt>Liquidation room</dt><dd>'+(+sg.liqSafety>0?'stop within '+sg.liqSafety+'% of it':'off')+'</dd>'+
+    '<dt>Funding timing</dt><dd>'+(+sg.fundWin>0?'no paying side '+sg.fundWin+' min before':'off')+'</dd>'+
+    '<dt>Per coin per day</dt><dd>'+(+sg.maxPerCoinDay>0?'max '+sg.maxPerCoinDay:'no limit')+'</dd></dl>'+
     (MOBILE_PAPER?'<div class="mob-note">'+esc(MOBILE_WHY)+'</div>':'')+(LIVE_LOCKED?'<div class="note dn">'+esc(LIVE_LOCK_WHY)+'</div>':'')+
     (cfg.cost.gst<18&&cfg.ex==="delta"?'<div class="note am">GST is '+cfg.cost.gst+'%: Delta India charges 18% on fees. Set it in Settings → Fees.</div>':''));
   const rk=scanBoard().slice(0,25),ci=v=>v==null?'<td class="mu">—</td>':'<td class="'+(v>0.05?"up":v<-0.05?"dn":"fl")+'">'+sgn(v*100,0)+'</td>';
+  /* v7.2: with the M16 engine the 360 scores are not traded, and M16's column is a channel position, not a score: show it as what it is */
+  if(sg.strat==="donchian"){setText($("au-rk-n"),"M16 engine · channel position −100 (55×4h low) … +100 (high) · trades only on a 4h close beyond ±100 · 6 coins");
+    setHTML($("au-rank"),'<thead><tr><th>Coin</th><th>Last</th><th>Channel</th><th>4h close</th><th>Low (55)</th><th>High (55)</th><th>ATR%</th><th>State</th></tr></thead><tbody>'+
+      M16.core.map(s=>{const D=donState[s],q=inst[s]||{};if(!D)return '<tr><td><b>'+esc(s)+'</b></td><td>'+fmt(q.ltp)+'</td><td colspan="6" class="mu">loading 4h candles…</td></tr>';
+        const p=D.prox,w=Math.min(100,Math.abs(p)),op=scanOpen[s]&&scanOpen[s].ex&&scanOpen[s].ex.donchian,brk=D.c>D.up?1:D.c<D.dn?-1:0;
+        const st=op?'<span class="up">OPEN '+(scanOpen[s].dir>0?"LONG":"SHORT")+'</span>':brk?'<span class="am">BREAKOUT '+(brk>0?"↑":"↓")+'</span>':'<span class="mu">'+(p<0?fmt((1-D.dn/D.c)*100,1)+'% above low':fmt((D.up/D.c-1)*100,1)+'% below high')+'</span>';
+        return '<tr><td><b>'+esc(s)+'</b></td><td>'+fmt(q.ltp)+'</td><td><span class="au-bar"><i class="'+(p>0?"up":"dn")+'" style="width:'+w/2+'%;'+(p>0?"left:50%":"right:50%")+'"></i></span> <span class="'+cl(p)+'">'+sgn(p,0)+'</span></td><td>'+fmt(D.c)+'</td><td>'+fmt(D.dn)+'</td><td>'+fmt(D.up)+'</td><td>'+(D.atrPct!=null?fmt(D.atrPct,2):"—")+'</td><td>'+st+'</td></tr>';}).join("")+
+      '<tr><td colspan="8" class="mu">Other coins and the 360 scores are not traded while the engine is M16. Switch Engine to “360° Scanner” to trade scores ≥ ±'+sg.scanMin+'.</td></tr></tbody>');}
+  else{
   setText($("au-rk-n"),"score −100…+100 · enter at ±"+sg.scanMin+" · "+Object.keys(inst).length+" coins");
   setHTML($("au-rank"),'<thead><tr><th>Coin</th><th>Last</th><th>Score</th><th title="Momentum">Mom</th><th title="Volume spike">Vol</th><th title="Taker buy/sell flow">Flow</th><th title="Order-book imbalance">Book</th><th title="Breakout / VWAP">Brk</th><th title="Funding (contrarian)">Fund</th><th>ATR%</th><th>State</th></tr></thead><tbody>'+
-    rk.map(r=>{const s=r.score,c=r.S&&r.S.comp||{};const w=s==null?0:Math.min(100,Math.abs(s));return '<tr><td><b>'+esc(r.sym)+'</b></td><td>'+fmt(r.q.ltp)+'</td><td><span class="au-bar"><i class="'+(s>0?"up":"dn")+'" style="width:'+w/2+'%;'+(s>0?"left:50%":"right:50%")+'"></i></span> <span class="'+cl(s)+'">'+(s==null?"—":sgn(s,0))+'</span></td>'+ci(c.mom)+ci(c.vol)+ci(c.flow)+ci(c.book)+ci(c.brk)+ci(c.fund)+'<td>'+(r.f&&r.f.atrPct!=null?fmt(r.f.atrPct,2):"—")+'</td><td>'+(r.state?'<span class="up">OPEN</span>':s!=null&&Math.abs(s)>=sg.scanMin?'<span class="am">READY '+(s>0?"L":"S")+'</span>':'')+'</td></tr>';}).join("")+'</tbody>');
-  const op=Object.values(scanOpen);setHTML($("au-pos"),op.length?'<table class="t"><thead><tr><th>Coin</th><th>Side</th><th>Entry</th><th>Stop</th><th>Stage</th><th>Now</th><th>Move</th><th>Where</th></tr></thead><tbody>'+op.map(t=>{const px=inst[t.sym].ltp,P=AUTO.pos[t.sym],mv=px?(px/t.entry-1)*100*t.dir:null;
-    return '<tr><td><b>'+esc(t.sym)+'</b></td><td class="'+(t.dir>0?"up":"dn")+'">'+(t.dir>0?"LONG":"SHORT")+'</td><td>'+fmt(t.entry)+'</td><td>'+fmt(t.stop)+'</td><td>'+(t.ex.trailed?'<span class="up">TRAILING</span>':t.ex.locked?'<span class="up">CHARGES LOCKED</span>':'initial')+'</td><td>'+fmt(px)+'</td><td class="'+cl(mv)+'">'+pc(mv)+'</td><td>'+(P?esc(AUTO.venue)+" · "+P.size+" ct · ex-stop "+fmt(P.exStop):t.jid?"paper":"signal only")+'</td></tr>';}).join("")+'</tbody></table>':'<div class="empty">No open scanner positions.</div>');
-  setHTML($("au-log"),AUTO.log.length?AUTO.log.slice(0,60).map(e=>'<div class="'+(e.kind==="err"?"dn":"")+'"><span class="mu">'+tstr(e.t)+'</span> '+esc(e.txt)+'</div>').join(""):'<div class="empty">Nothing yet. Press Start: in Paper mode the bot journals every signal it would take.</div>');}
+    rk.map(r=>{const s=r.score,c=r.S&&r.S.comp||{};const w=s==null?0:Math.min(100,Math.abs(s));return '<tr><td><b>'+esc(r.sym)+'</b></td><td>'+fmt(r.q.ltp)+'</td><td><span class="au-bar"><i class="'+(s>0?"up":"dn")+'" style="width:'+w/2+'%;'+(s>0?"left:50%":"right:50%")+'"></i></span> <span class="'+cl(s)+'">'+(s==null?"—":sgn(s,0))+'</span></td>'+ci(c.mom)+ci(c.vol)+ci(c.flow)+ci(c.book)+ci(c.brk)+ci(c.fund)+'<td>'+(r.f&&r.f.atrPct!=null?fmt(r.f.atrPct,2):"—")+'</td><td>'+(r.state?'<span class="up">OPEN</span>':s!=null&&Math.abs(s)>=sg.scanMin?(()=>{const L=sigLog.find(t=>t.sym===r.sym&&t.strat==="scan"&&!(t.ex&&t.ex.donchian)&&Date.now()-t.decT<15*60e3);
+      return L&&L.state==="NO-TRADE"?'<span class="dn" title="'+esc(L.reason)+'">BLOCKED: '+esc(String(L.reason).split("; ")[0].slice(0,40))+'</span>':'<span class="am">READY '+(s>0?"L":"S")+'</span>';})():'')+'</td></tr>';}).join("")+'</tbody>');}
+  /* v7.2: real positions (in the journal or on the exchange) apart from signals the bot did not take; each position says how it will exit next */
+  const allOp=Object.values(scanOpen),isPos=t=>!!(AUTO.pos[t.sym]||t.jid&&journal.some(e=>e.id===t.jid&&e.status==="open")),op=allOp.filter(isPos),so=allOp.filter(t=>!isPos(t));
+  const nextExit=t=>{const x=t.ex,d=t.dir;if(x.donchian)return 'trail '+fmt(x.trailDist)+' from best price, moved hourly · max hold until '+tstr(x.maxT).slice(0,5)+' UTC'+(x.maxT-Date.now()>864e5?' ('+Math.round((x.maxT-Date.now())/864e5)+' d)':'');
+    const c=costPct(),held=Math.max(0,Math.round((Date.now()-t.t)/60000)),ts=+sg.timeStop||0,mh=+sg.maxHold||0,out=[],tp=+sg.takeProfit||0;
+    if(tp>0)out.push('<b class="up">books profit at '+fmt(t.entry*(1+d*tp/100))+' (+'+tp+'%)</b>');
+    if(!x.locked)out.push('locks profit at '+fmt(t.entry*(1+d*(+sg.lockMult||3)*c/100))+' ('+sgn((+sg.lockMult||3)*c,2)+'%)');
+    else if(!x.trailed){const pr=(t.stop/t.entry-1)*100*d-c;out.push('trails from '+fmt(t.entry*(1+d*2*(+sg.lockMult||3)*c/100))+'; stop now keeps about '+(Math.abs(pr)<0.05?'break-even':sgn(pr,2)+'%')+' after fees');} /* v7.2: net of charges, not gross */
+    else out.push('trailing: keeps '+(100-(+sg.giveBack||0))+'% of the best gain');
+    if(!x.locked&&ts>0)out.push(ts-held>0?'time stop in '+(ts-held)+' min':'time stop due now');if(mh>0)out.push('closes by '+Math.max(0,mh-held)+' min');return out.join(' · ');};
+  setHTML($("au-pos"),(op.length?'<table class="t"><thead><tr><th>Coin</th><th>Side</th><th>Entry</th><th>Now</th><th>Move</th><th>Stop</th><th>Next exit</th><th>Where</th></tr></thead><tbody>'+op.map(t=>{const px=inst[t.sym].ltp,P=AUTO.pos[t.sym],je=journal.find(e=>e.id===t.jid),ent=je?je.entry:t.entry,mv=px?(px/ent-1)*100*t.dir:null; /* v7.2: show the fill (with slippage), not the signal price */
+    return '<tr><td><b>'+esc(t.sym)+'</b></td><td class="'+(t.dir>0?"up":"dn")+'">'+(t.dir>0?"LONG":"SHORT")+'</td><td>'+fmt(ent)+'</td><td>'+fmt(px)+'</td><td class="'+cl(mv)+'">'+pc(mv)+'</td><td>'+fmt(t.stop)+(t.ex.trailed?' <span class="up">trailing</span>':t.ex.locked?' <span class="up">locked</span>':'')+'</td><td style="white-space:normal;min-width:180px">'+nextExit(t)+'</td><td>'+(P?esc(AUTO.venue)+" · "+P.size+" ct · ex-stop "+fmt(P.exStop):"paper")+'</td></tr>';}).join("")+'</tbody></table>':'<div class="empty">No open positions.</div>')+
+    (so.length?'<div class="note" style="margin-top:6px">Signals the bot did <b>not</b> take (tracked only, no money): '+so.map(t=>esc(t.sym)+' '+(t.dir>0?'long':'short')+(t.autoNote?' — '+esc(t.autoNote):'')).join(' · ')+'</div>':''));
+  setHTML($("au-log"),AUTO.log.length?AUTO.log.slice(0,60).map(e=>'<div class="'+(e.kind==="err"?"dn":"")+'"><span class="mu">'+istT(e.t)+'</span> '+esc(e.txt)+'</div>').join(""):'<div class="empty">Nothing yet. Press Start: in Paper mode the bot journals every signal it would take.</div>');}
 async function loadTopUniverse(){const m=$("au-umsg");if(btActive||AUTO.on){m.className="msg dn";m.textContent="Stop the bot (and any backtest) first.";return;}if(cfg.ex!=="delta"){m.className="msg dn";m.textContent="Set Exchange = Delta in Settings first.";return;}
   const N=Math.max(5,Math.min(150,Math.floor(+$("au-topn").value||30)));m.className="msg";m.textContent="Loading Delta tickers…";
   try{const tk=await DLT.tickers();const rows=Object.values(tk).filter(x=>/USD$/.test(x.symbol||"")&&+x.turnover_usd>0).sort((a,b)=>+b.turnover_usd-+a.turnover_usd).slice(0,N);
@@ -2262,8 +2585,8 @@ function btRiskDay(cands,o,st){const out=[],skip={};const sk=k=>{skip[k]=(skip[k
       const unreal=unrealAt(m);const used=Math.max(0,-(realised+unreal)),remain=maxLoss-used;
       if(remain<=0){halt="daily loss limit";return sk(halt);}
       if(maxDD>0&&st.peak-(st.eq+unreal)>=maxDD){halt="drawdown limit";return sk(halt);}
-      if(act.length>=o.maxOpen)return sk("max open positions");
-      if(nT>=o.maxTrades)return sk("max trades per day");
+      if(o.maxOpen>0&&act.length>=o.maxOpen)return sk("max open positions");
+      if(o.maxTrades>0&&nT>=o.maxTrades)return sk("max trades per day");
       if(act.some(x=>x.sym===c.t.sym))return sk("duplicate position");
       const sec=o.secOf(c.t.sym);if(sec&&o.maxPerSector>0&&act.filter(x=>o.secOf(x.sym)===sec).length>=o.maxPerSector)return sk("sector limit");
       const budget=Math.min(cap*o.riskPct/100*(c.t.sizeMult||1),remain),room=cap*(o.maxExposurePct||0)/100-act.reduce((s,x)=>s+x.entry*x.qty*(x.mult||1),0);
@@ -2297,12 +2620,13 @@ async function runBacktest(){
   const specSnap={};let specExact=0;ds.syms.forEach(k=>{if(k.startsWith("IX:")||!inst[k])return;const sp=specOf("PERP",k);specSnap[k]=sp?{step:sp.step,src:sp.src}:null;if(sp)specExact++;});
   const liveCfg=cfg;cfg=deepFreeze(JSON.parse(JSON.stringify(liveCfg)));const P=cfg;const savedW=JSON.stringify({W,wInfo,wSrc});
   const save={mode,simClock};const savedInst=JSON.stringify(Object.values(inst)),savedIx=JSON.stringify(Object.values(IX));
-  const savedBars=Object.assign({},bars),savedTape=tape.slice(),savedTrig=new Map(triggers),savedLog=sigLog.slice(),savedBH=breadthHist.slice(),savedFS=JSON.stringify({ooo:feedState.ooo,oooLast:feedState.oooLast,lateTicks:feedState.lateTicks,offSession:feedState.offSession,err:feedState.err});
+  const savedPrev=Object.assign({},prevBars);Object.keys(prevBars).forEach(k=>delete prevBars[k]);const savedBars=Object.assign({},bars),savedTape=tape.slice(),savedTrig=new Map(triggers),savedLog=sigLog.slice(),savedBH=breadthHist.slice(),savedFS=JSON.stringify({ooo:feedState.ooo,oooLast:feedState.oooLast,lateTicks:feedState.lateTicks,offSession:feedState.offSession,err:feedState.err});
   const wasPlaying=playing;stopPlay();mode="replay";const cap=+P.risk.capital;
   const trades=[],skipped={gap:0,noNext:0,blocked:0,amb:0,risk:0,riskWhy:{},why:{}},regimeCount={},excluded=[],runDays=[];let daysRun=0,curDay=null,failed=null,cancelled=null;const st={eq:0,peak:0,dd:0,dayDD:0,path:[]};
   try{
     for(let di=WARM;di<ds.days.length;di++){if(btCancel)throw CANCEL;const day=ds.days[di];curDay=day;
-      resetQuotes();dsSetup(day);
+      const tails={};if(di>WARM)Object.keys(bars).forEach(k=>{const B=bars[k];if(!k.startsWith("IX:")&&B&&B.list&&B.list.length&&B.day)tails[k]={day:B.day,list:B.list.slice(-300).map(x=>Object.assign({},x,{m:x.m-1440,closed:true}))};});
+      resetQuotes();dsSetup(day);Object.keys(prevBars).forEach(k=>delete prevBars[k]);Object.assign(prevBars,tails);
       const steps={};ds.syms.forEach(k=>{const a=ds.bars[k][day];if(a)a.forEach(b=>{(steps[b.m]=steps[b.m]||[]).push([k,b]);});});
       const times=Object.keys(steps).map(Number).sort((a,b)=>a-b);if(!times.length){excluded.push(day+" (no bars)");continue;}const cum={};daysRun++;runDays.push(day);
       times.forEach(m=>{for(let sub=0;sub<4;sub++){simClock=utMs(day,m)+sub*ds.base*15000+1000;
@@ -2325,7 +2649,7 @@ async function runBacktest(){
   }catch(e){if(e===CANCEL)cancelled={day:curDay,daysRun,partialTrades:trades.length};else failed={msg:String(e&&e.message||e),day:curDay,daysRun,partialTrades:trades.length};}
   finally{
     cfg=liveCfg;{const sw=JSON.parse(savedW);W=sw.W;wInfo=sw.wInfo;wSrc=sw.wSrc;}
-    mode=save.mode;simClock=save.simClock;Object.keys(bars).forEach(k=>delete bars[k]);Object.assign(bars,savedBars);
+    mode=save.mode;simClock=save.simClock;Object.keys(bars).forEach(k=>delete bars[k]);Object.assign(bars,savedBars);Object.keys(prevBars).forEach(k=>delete prevBars[k]);Object.assign(prevBars,savedPrev);
     JSON.parse(savedInst).forEach(o=>{if(inst[o.sym])Object.assign(inst[o.sym],o);});JSON.parse(savedIx).forEach(o=>{if(IX[o.sym])Object.assign(IX[o.sym],o);});
     tape.length=0;savedTape.forEach(x=>tape.push(x));triggers.clear();savedTrig.forEach((v,k)=>triggers.set(k,v));sigLog.length=0;savedLog.forEach(x=>sigLog.push(x));breadthHist.length=0;savedBH.forEach(x=>breadthHist.push(x));
     Object.assign(feedState,JSON.parse(savedFS));scanRebuild();
@@ -2420,9 +2744,9 @@ function renderRisk(){const S=riskState(),R=cfg.risk,reg=CTX.r;const per=S.cap*R
     '<dt>Trading capital (manual, USDT)</dt><dd>'+usd(S.cap)+'</dd><dt>Risk / trade · spot '+R.riskSpot+'% · perp '+R.riskPerp+'% · opt '+R.riskOpt+'%</dt><dd>'+usd(per)+'</dd>'+
     '<dt>Daily loss limit '+R.maxDailyLossPct+'% (UTC day)</dt><dd>'+usd(S.maxLoss)+'</dd><dt>Loss used · remaining</dt><dd class="'+(S.remain<=0?"dn":"")+'">'+usd(S.used)+' · '+usd(Math.max(0,S.remain))+'</dd></dl>'+
     '<div class="meter"><i class="'+(usedPct>=100?"b":usedPct>60?"w":"")+'" style="width:'+clamp(usedPct,0,100)+'%;background:'+(usedPct>=100?"var(--dn)":usedPct>60?"var(--am)":"var(--up)")+'"></i></div>'+
-    '<dl class="kv"><dt>Open positions</dt><dd>'+S.open.length+' / '+R.maxOpen+'</dd><dt>Exposure (max '+R.maxExposurePct+'% = '+fmt(R.maxExposurePct/100,2)+'× leverage)</dt><dd>'+usd(S.expo)+'</dd></dl>'+
+    '<dl class="kv"><dt>Open positions</dt><dd>'+S.open.length+' / '+limTxt(R.maxOpen)+'</dd><dt>Exposure (max '+R.maxExposurePct+'% = '+fmt(R.maxExposurePct/100,2)+'× leverage)</dt><dd>'+usd(S.expo)+'</dd></dl>'+
     '<div class="meter"><i class="'+(expPct>90?"w":"")+'" style="width:'+clamp(expPct,0,100)+'%"></i></div>'+
-    '<dl class="kv"><dt>Trades today</dt><dd>'+S.trades+' / '+R.maxTrades+'</dd><dt>Open risk (to stops)</dt><dd>'+usd(S.riskOpen)+'</dd>'+(reg.sizeMult<1?'<dt class="am">High-vol size cut</dt><dd class="am">'+Math.round(reg.sizeMult*100)+'%</dd>':'')+'</dl>'+
+    '<dl class="kv"><dt>Trades today</dt><dd>'+S.trades+' / '+limTxt(R.maxTrades)+'</dd><dt>Open risk (to stops)</dt><dd>'+usd(S.riskOpen)+'</dd>'+(reg.sizeMult<1?'<dt class="am">High-vol size cut</dt><dd class="am">'+Math.round(reg.sizeMult*100)+'%</dd>':'')+'</dl>'+
     '<div class="sec-t"><span>P&amp;L · paper</span><span>'+TAG(MODE_TAG[mode],mode)+'</span></div><dl class="kv">'+
     '<dt>Realised today (net of est. fees)</dt><dd class="'+cl(S.real)+'">'+usdS(S.real)+'</dd><dt title="Marked to market, net of estimated entry and exit fees and accrued funding">Unrealised, net'+(S.unk?' ('+S.unk+' unpriced)':'')+'</dt><dd class="'+cl(S.unreal)+'">'+(S.open.length?usdS(S.unreal):"—")+'</dd><dt title="Equity = cumulative realised + unrealised (net). Peak = highest equity seen, closed or marked.">Drawdown from peak (MTM)</dt><dd class="'+(S.maxDD>0&&S.dd>=S.maxDD?"dn":"")+'">'+usd(S.dd)+' of '+usd(S.maxDD)+'</dd></dl>'+
     '<div class="sec-t"><span>Positions</span><span>stop · target status</span></div>';
@@ -2573,8 +2897,8 @@ function renderTape(){document.querySelectorAll("#gtab button").forEach(b=>b.set
     setHTML($("gbody"),'<div class="tape">'+(L.length?L.map(e=>'<div class="ev"><span class="mu">'+tstr(e.t)+'</span><span>'+(e.sym&&e.sym!=="—"?'<button class="sym" data-pick="'+esc(e.sym)+'">'+esc(e.sym)+'</button>':'—')+'</span><span class="k-'+e.kind+'">'+K[e.kind]+(e.src==="sim"?"·sim":"")+'</span><span title="'+esc(e.txt)+'">'+esc(e.txt)+'</span></div>').join(""):'<div class="empty">No events yet. Prints and big trades need a streaming source (exchange stream, synthetic demo or replay).</div>')+'</div>');}
   else if(gTab==="journal"){setHTML($("gctl"),'<button class="btn sm pri" type="button" id="btn-ticket2">+ Trade plan</button><button class="btn sm" type="button" id="btn-jcsv">Export CSV</button><span class="note">Paper journal · '+journal.length+' entries · all data modes, tagged</span>');
     setText($("pG-sub"),journal.filter(e=>e.status==="open").length+" open");
-    setHTML($("gbody"),journal.length?'<table class="t"><thead><tr><th>UTC</th><th>Pos</th><th>Qty</th><th>Entry</th><th>SL</th><th>Tgt</th><th>Exit</th><th>Net $</th><th>R</th></tr></thead><tbody>'+[...journal].reverse().slice(0,120).map(e=>
-      '<tr title="'+esc("Entry rationale: "+(e.rationale||"—")+"\nInvalidation: "+(e.inval||"—")+(e.exitWhy?"\nExit rationale: "+e.exitWhy:"")+(e.signalId?"\nSignal "+e.signalId+" at "+tstr(e.signalT)+" UTC":""))+'"><td class="mu">'+esc(e.entryDay.slice(5))+' '+tstr(e.entryT).slice(0,5)+'</td><td>'+(e.dir>0?'<span class="up">L</span> ':e.dir<0?'<span class="dn">S</span> ':'')+esc(e.sym)+' <span class="mu">'+e.type+'</span> '+TAG(MODE_TAG[e.mode]||"na",e.mode)+'</td><td>'+fmtQ(e.qty)+'</td><td>'+(e.type==="OPT"?usd(e.netPrem):fmt(e.entry))+'</td><td>'+(e.stop?fmt(e.stop):"—")+'</td><td>'+(e.target?fmt(e.target):"—")+'</td><td>'+(e.status==="open"?'<button class="btn sm" data-close="'+esc(e.id)+'" type="button">Close</button>':fmt(e.exit))+'</td><td class="'+cl(e.netPnl)+'">'+(e.netPnl==null?"—":sgn(e.netPnl,2))+'</td><td class="'+cl(e.rMult)+'">'+(e.rMult==null?"—":sgn(e.rMult,2))+'</td></tr>').join("")+'</tbody></table><div class="note">Hover a row for entry rationale, invalidation and exit rationale.</div>':'<div class="empty">No journalled trades. Each entry records the rationale, invalidation level, stop, target and, on exit, the exit rationale.</div>');}
+    setHTML($("gbody"),journal.length?'<table class="t"><thead><tr><th>IST</th><th>Pos</th><th>Qty</th><th>Entry</th><th>SL</th><th>Tgt</th><th>Exit</th><th>Net $</th><th>R</th></tr></thead><tbody>'+[...journal].reverse().slice(0,120).map(e=>
+      '<tr title="'+esc("Entry rationale: "+(e.rationale||"—")+"\nInvalidation: "+(e.inval||"—")+(e.exitWhy?"\nExit rationale: "+e.exitWhy:"")+(e.signalId?"\nSignal "+e.signalId+" at "+istT(e.signalT)+" IST":""))+'"><td class="mu">'+istDT(e.entryT)+'</td><td>'+(e.dir>0?'<span class="up">L</span> ':e.dir<0?'<span class="dn">S</span> ':'')+esc(e.sym)+' <span class="mu">'+e.type+'</span> '+TAG(MODE_TAG[e.mode]||"na",e.mode)+'</td><td>'+fmtQ(e.qty)+'</td><td>'+(e.type==="OPT"?usd(e.netPrem):fmt(e.entry))+'</td><td>'+(e.stop?fmt(e.stop):"—")+'</td><td>'+(e.target?fmt(e.target):"—")+'</td><td>'+(e.status==="open"?'<button class="btn sm" data-close="'+esc(e.id)+'" type="button">Close</button>':fmt(e.exit))+'</td><td class="'+cl(e.netPnl)+'">'+(e.netPnl==null?"—":sgn(e.netPnl,2))+'</td><td class="'+cl(e.rMult)+'">'+(e.rMult==null?"—":sgn(e.rMult,2))+'</td></tr>').join("")+'</tbody></table><div class="note">Hover a row for entry rationale, invalidation and exit rationale.</div>':'<div class="empty">No journalled trades. Each entry records the rationale, invalidation level, stop, target and, on exit, the exit rationale.</div>');}
   else{const opts=Object.keys(inst).sort().map(s=>'<option'+(s===selected?" selected":"")+'>'+esc(s)+'</option>').join("");
     if(!(document.activeElement&&/^al-/.test(document.activeElement.id)))setHTML($("gctl"),'<select class="s" id="al-sym" aria-label="Alert coin">'+opts+'</select><select class="s" id="al-op" aria-label="Condition"><option value="ge">≥</option><option value="le">≤</option></select><input class="s" id="al-lv" type="number" step="any" placeholder="level" aria-label="Level" style="width:90px"><input class="s" id="al-note" placeholder="note" aria-label="Note" style="width:110px"><button class="btn sm pri" type="button" id="al-add">Add alert</button>');
     setText($("pG-sub"),alerts.filter(a=>!a.fired).length+" armed");
@@ -2887,6 +3211,15 @@ function mobWhyNote(k,sc,end){if(!AUTO.on)return;MW.n++;const b=MW.best[k];if(!b
 function mobWhyHtml(){const sg=cfg.sig,th=+sg.scanMin||60,st=AUTO.startedAt||0;
   if(!AUTO.on&&!st)return '<b>Why no trades yet?</b> Press Start: the bot only looks for trades while it is running and this app is open on screen.';
   if(MW.since!==st){MW.since=st;MW.n=0;MW.best={};}
+  if(isDon()){ /* v7.2: M16 status: the scanner's score, mood and 20:00 cut-off do not apply */
+    const nxt=Math.ceil(Date.now()/SV_TF)*SV_TF,rows=M16.core.map(s=>{const D=donState[s];if(!D)return esc(s)+' –';
+      const gap=D.c>D.up?'BREAKOUT ↑':D.c<D.dn?'BREAKOUT ↓':(D.c>=(D.up+D.dn)/2?'+'+fmt((D.up/D.c-1)*100,1)+'% to high':'−'+fmt((1-D.dn/D.c)*100,1)+'% to low');return esc(s)+' '+gap;});
+    const op=Object.values(scanOpen).filter(t=>t.ex&&t.ex.donchian),sigs=sigLog.filter(t=>t.ex&&t.ex.donchian&&t.decT>=st).length;
+    return ['<b>M16 4h Donchian</b> · '+M16.core.length+' coins · checks every 5 min while on screen · next 4h close '+tstr(nxt)+' UTC',
+      'Channel (55 × 4h): '+(Object.keys(donState).length?rows.join(' · '):'<span class="am">loading 4h candles…</span>'),
+      'Signals since Start: '+sigs+' · open M16 trades: '+(op.length?op.map(t=>esc(t.sym)+' '+(t.dir>0?'long':'short')+' stop '+fmt(t.stop)).join(', '):'none')+' (max '+M16.maxOpen+')',
+      'Rules: enter when a 4h candle closes beyond the 55-candle high/low · stop 2× ATR · trail 5× ATR, moved hourly · max hold 30 days · risk '+M16.riskPct+'% of equity',
+      '<span class="note">Breakouts are rare: expect about one signal per coin every 2–3 weeks.</span>'].join('<br>');}
   const sig=sigLog.filter(t=>t.strat==="scan"&&t.decT>=st),trig=sig.filter(t=>t.state!=="NO-TRADE"),blk=sig.filter(t=>t.state==="NO-TRADE");
   const why={};blk.forEach(t=>String(t.reason).split("; ").forEach(r=>{const k=r.replace(/[\d.,$%×σ+−-]+/g,"#").slice(0,70);why[k]=(why[k]||0)+1;}));
   const top=Object.entries(MW.best).sort((a,b)=>Math.abs(b[1].s)-Math.abs(a[1].s)).slice(0,3).map(([k,v])=>k+" "+(v.s>0?"+":"")+Math.round(v.s)).join(", ");
@@ -2897,7 +3230,7 @@ function mobWhyHtml(){const sg=cfg.sig,th=+sg.scanMin||60,st=AUTO.startedAt||0;
   if(blk.length)out.push('Blocked by safety filters: '+Object.entries(why).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,n])=>esc(k)+' ('+n+')').join('; ')+'.');
   out.push('1-minute candles arriving: '+fresh+' of '+Object.keys(inst).length+' coins'+(fresh?'':' <span class="dn">(no fresh candles: the bot cannot decide; tap Reconnect)</span>')+'.');
   out.push('Market mood: '+(mood.bias==null?'<span class="am">unavailable ('+esc((mood.why||[]).join(", "))+')</span>':(mood.long&&mood.short?'longs and shorts allowed':mood.long?'longs only':mood.short?'shorts only':'<span class="am">no new trades (mood neutral)</span>')));
-  if(nowM>(toMin(sg.cutoff)||1200))out.push('<span class="am">After the '+esc(sg.cutoff)+' UTC entry cut-off: no new trades until 00:00 UTC (05:30 IST).</span>');
+  if(!isOff(sg.cutoff)&&nowM>(toMin(sg.cutoff)||1200))out.push('<span class="am">After the '+esc(sg.cutoff)+' UTC entry cut-off: no new trades until 00:00 UTC (05:30 IST).</span>');
   return out.join('<br>');}
 setInterval(()=>{const el=$("v-auto");if(!el||el.hidden||!el.dataset.built)return;let d=$("mob-why");
   if(!d){d=document.createElement("div");d.id="mob-why";d.className="mob-note";d.style.cssText="border-color:var(--ln2);background:var(--p);color:var(--tx2)";const m=$("au-msg");if(m)m.insertAdjacentElement("afterend",d);else el.prepend(d);}
@@ -2916,7 +3249,7 @@ function renderValidation0(){const el=$("v-val");const b=btRes;const F=(x=>usdS(
     '<div class="fld"><label for="ds-paste">…or paste</label><textarea id="ds-paste" spellcheck="false" placeholder="symbol,datetime,open,high,low,close,volume"></textarea></div><button class="btn pri" id="ds-load" type="button">Parse</button> <span class="msg" id="ds-msg"></span>'+
     (dataset?'<dl class="kv" style="margin-top:8px"><dt>Source</dt><dd>'+esc(dataset.src||"file")+'</dd><dt>Sessions (UTC days)</dt><dd>'+dataset.days.length+' ('+dataset.days[0]+' → '+dataset.days[dataset.days.length-1]+')</dd><dt>Series</dt><dd>'+dataset.syms.length+' of '+Object.keys(inst).length+' coins</dd><dt>Bar size</dt><dd>'+dataset.base+' min</dd>'+dsQualityHtml(dataset)+''+(dataset.unknown&&dataset.unknown.length?'<dt>Ignored (not in universe)</dt><dd>'+esc(dataset.unknown.slice(0,6).join(", "))+'</dd>':'')+'</dl>'+
      '<div class="fld" style="margin-top:6px"><label for="rp-day">Replay session</label><select id="rp-day">'+dataset.days.map(d=>'<option'+(d===dataset.days[dataset.days.length-1]?" selected":"")+'>'+d+'</option>').join("")+'</select></div><button class="btn" id="rp-start" type="button">Replay this day in the terminal</button>':'')+
-   '<h3 style="margin-top:12px">2 · Run backtest</h3><div class="note">Runs the same engine as the terminal, bar by bar: decisions at bar close, entries at the next bar open plus '+cfg.cost.slipBps+' bps slippage, stop checked before target inside a bar, VWAP invalidation and '+cfg.sig.exitBy+' UTC time exit, perpetual taker fees '+cfg.cost.perpBps+' bps per side'+(+cfg.cost.gst?' + '+cfg.cost.gst+'% GST':'')+'. Funding is charged at an assumed constant '+cfg.cost.fundBps+' bps per 8h at 08:00 and 16:00 UTC crossings (no historical funding data is loaded); set it in Settings. Signals are decided on a snapshot as of each bar\'s close; the entry must be the very next bar (a missing bar means no trade). Sizing and limits as in the journal, in time order: '+cfg.risk.riskPerp+'% of '+usd(+cfg.risk.capital)+' per trade, exposure cap, max '+cfg.risk.maxOpen+' open, max '+cfg.risk.maxTrades+' trades, '+cfg.risk.maxPerSector+' per sector, '+cfg.risk.maxDailyLossPct+'% daily loss (open trades marked to market) and '+cfg.risk.maxDrawdownPct+'% drawdown stop. Live feeds, alerts, replay and Settings are paused while it runs, and the whole configuration and the contract specs are frozen for the run (the config hash is shown with the result). The first '+WARM+' UTC days are warm-up only (average volume); of the rest, the first 70% are in-sample and the last 30% out-of-sample. A run can be cancelled; a failed or cancelled run never replaces the last completed result.</div>'+
+   '<h3 style="margin-top:12px">2 · Run backtest</h3><div class="note">Runs the same engine as the terminal, bar by bar: decisions at bar close, entries at the next bar open plus '+cfg.cost.slipBps+' bps slippage, stop checked before target inside a bar, VWAP invalidation and '+cfg.sig.exitBy+' UTC time exit, perpetual taker fees '+cfg.cost.perpBps+' bps per side'+(+cfg.cost.gst?' + '+cfg.cost.gst+'% GST':'')+'. Funding is charged at an assumed constant '+cfg.cost.fundBps+' bps per 8h at 08:00 and 16:00 UTC crossings (no historical funding data is loaded); set it in Settings. Signals are decided on a snapshot as of each bar\'s close; the entry must be the very next bar (a missing bar means no trade). Sizing and limits as in the journal, in time order: '+cfg.risk.riskPerp+'% of '+usd(+cfg.risk.capital)+' per trade, exposure cap, max open '+limTxt(cfg.risk.maxOpen)+', trades/day '+limTxt(cfg.risk.maxTrades)+', per sector '+limTxt(cfg.risk.maxPerSector)+', '+cfg.risk.maxDailyLossPct+'% daily loss (open trades marked to market) and '+cfg.risk.maxDrawdownPct+'% drawdown stop. Live feeds, alerts, replay and Settings are paused while it runs, and the whole configuration and the contract specs are frozen for the run (the config hash is shown with the result). The first '+WARM+' UTC days are warm-up only (average volume); of the rest, the first 70% are in-sample and the last 30% out-of-sample. A run can be cancelled; a failed or cancelled run never replaces the last completed result.</div>'+
     '<button class="btn pri" id="bt-run" type="button"'+(dataset?"":" disabled")+' style="margin-top:6px">Run backtest</button>'+
     '<div class="note" style="margin-top:6px"><b>Known biases.</b> Survivorship: today\'s universe only; coins that were delisted are missing. Basket weights use each prior day\'s quote volume from the file. Fills assume the next bar open is tradable at your size. Spot volume (Binance) and perp volume (Delta) differ; do not mix files.</div></div>'+
    '<div class="fbox"><h3>3 · Results</h3><div id="bt-out">'+(btBusy?'<div class="empty" id="bt-out-p">Running…</div><button class="btn warn" id="bt-cancel" type="button">Cancel run</button>':btRunHtml(b)+(b?resultHtml(b):'<div class="empty">No completed backtest. Nothing in this terminal is validated yet; performance is shown as pending everywhere until a run on real history completes.</div>'))+'</div>'+
@@ -2950,7 +3283,7 @@ function acctSummary(L,o){const day=o.day,cap=+o.capital||0;const closed=L.filte
     daily:realToday+unreal,overall:realAll+unreal,overallPct:cap>0?(realAll+unreal)/cap*100:null,win:closed.length?wins/closed.length*100:null,
     tradesToday:L.filter(e=>e.entryDay===day).length};}
 function acctData(kind){const L=journal.filter(e=>acctKindOf(e)===kind);const day=ut(kind==="demo"?now():Date.now()).day;
-  return {L,S:acctSummary(L,{day,capital:cfg.risk.capital,mark:e=>{const k=netMark(e);return k?{net:k.net,gross:k.gross,cost:k.cost}:null;},lev:e=>e.auto&&e.auto!=="paper"?+cfg.exec.leverage||1:1}),day};}
+  return {L,S:acctSummary(L,{day,capital:cfg.risk.capital,mark:e=>{const k=netMark(e);return k?{net:k.net,gross:k.gross,cost:k.cost}:null;},lev:e=>e.type==="PERP"?Math.max(1,+cfg.exec.leverage||1):1}),day};} /* v7.2: paper perps use the same leverage as the risk engine sizes for (was 1×, so "available funds" went negative) */
 /* risk limits that scale with capital (USD). Small accounts need a higher % because one contract is the minimum size. Pure; unit-tested. */
 function capTier(cap){cap=+cap||0;return cap<40?{t:"small (under $40 ≈ ₹3,400)",riskPerp:2.5,maxDailyLossPct:5,maxDrawdownPct:30}:cap<110?{t:"medium ($40–110 ≈ ₹3,400–9,400)",riskPerp:1.5,maxDailyLossPct:4,maxDrawdownPct:20}:{t:"standard ($110 and above)",riskPerp:1,maxDailyLossPct:3,maxDrawdownPct:20};}
 function acctCapHtml(){const R=cfg.risk,T=capTier(R.capital),same=+R.riskPerp===T.riskPerp&&+R.maxDailyLossPct===T.maxDailyLossPct&&+R.maxDrawdownPct===T.maxDrawdownPct;
@@ -2979,7 +3312,7 @@ function renderAcct(){const el=$("v-acct");if(!el||el.hidden)return;
   el.querySelectorAll("#ac-kind button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.v===acctKind)));
   const ci=$("ac-capin");if(!ci||document.activeElement!==ci)setHTML($("ac-cap"),acctCapHtml());
   const ps=priceStatus();setHTML($("ac-price"),'<span class="'+ps.cls+'">● '+esc(ps.txt)+'</span>'+(acctKind==="real"?' · <b class="dn">REAL MONEY</b>':acctKind==="testnet"?' · <b class="am">TEST MONEY</b>':' · <b class="cy">DEMO: not real money</b>'));
-  const {L,S,day}=acctData(acctKind),C=usd,U=(x,d)=>usdS(x,d==null?2:d);const lev=acctKind==="demo"?"1× (paper)":(+cfg.exec.leverage||1)+"× (Settings → Auto-trading)";
+  const {L,S,day}=acctData(acctKind),C=usd,U=(x,d)=>usdS(x,d==null?2:d);const lev=(+cfg.exec.leverage||1)+"× (Settings → Auto-trading"+(acctKind==="demo"?"; paper uses the same":"")+")";
   const book=acctKind==="real"?"Delta LIVE orders placed by Auto 360":acctKind==="testnet"?"Delta testnet orders placed by Auto 360":"paper journal (manual plans + Auto 360 paper trades)";
   const exch=account&&account.ex===cfg.ex?account:null;
   let h='<h3 class="ac-h">Exchange account '+(exch?'<span class="up">· fetched '+tstr(exch.at)+' UTC from '+esc(exch.ex==="delta"?"Delta":"Binance")+'</span>':'<span class="mu">· not connected</span>')+'</h3>';
@@ -3007,9 +3340,9 @@ function renderAcct(){const el=$("v-acct");if(!el||el.hidden)return;
   const rows=L.filter(e=>acctHist==="all"||acctHist===e.status).slice().sort((a,b)=>(b.exitT||b.entryT||0)-(a.exitT||a.entryT||0));
   const f=["all","open","closed"].map(k=>'<button data-hist="'+k+'" aria-pressed="'+(acctHist===k)+'">'+k[0].toUpperCase()+k.slice(1)+'</button>').join("");
   h+='<h3 class="ac-h">Transaction history <span class="mu">· '+rows.length+' rows</span></h3><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:4px"><div class="seg">'+f+'</div><button class="btn sm" id="ac-csv" type="button">Export CSV</button></div>';
-  h+=rows.length?'<div class="ac-scroll"><table class="t ac-t"><thead><tr><th>Opened (UTC)</th><th>Closed (UTC)</th><th>Coin</th><th>Side</th><th>Qty</th><th>Entry</th><th>Exit / now</th><th>Invested</th><th>Fees</th><th>Net P&amp;L</th><th>R</th><th>Source</th><th>Exit reason</th></tr></thead><tbody>'+
+  h+=rows.length?'<div class="ac-scroll"><table class="t ac-t"><thead><tr><th>Opened (IST)</th><th>Closed (IST)</th><th>Coin</th><th>Side</th><th>Qty</th><th>Entry</th><th>Exit / now</th><th>Invested</th><th>Fees</th><th>Net P&amp;L</th><th>R</th><th>Source</th><th>Exit reason</th></tr></thead><tbody>'+
     rows.slice(0,300).map(e=>{const k=e.status==="open"?netMark(e):null;const nowPx=e.status==="open"?(k&&k.px):e.exit;const net=e.status==="open"?(k?k.net:null):e.netPnl;const fee=e.status==="open"?(k?k.cost:null):e.costs;
-      const dt=t=>t?new Date(t).toISOString().slice(5,16).replace("T"," "):"—";
+      const dt=t=>t?istDT(t):"—";
       return '<tr><td>'+dt(e.entryT)+'</td><td>'+(e.status==="open"?'<span class="cy">open</span>':dt(e.exitT))+'</td><td><b>'+esc(e.sym)+'</b></td><td class="'+(e.dir>0?"up":"dn")+'">'+(e.dir>0?"LONG":"SHORT")+'</td><td>'+fmtQ(e.qty)+(e.contracts?' <span class="mu">('+e.contracts+' ct)</span>':'')+'</td><td>'+fmt(e.entry)+'</td><td>'+(nowPx!=null?fmt(nowPx):"—")+'</td><td>'+usd(Math.abs((e.entry||0)*(e.qty||0)),2)+'</td><td>'+(fee!=null?usd(fee,2):"—")+'</td><td class="'+cl(net)+'">'+(net!=null?usdS(net,2):"—")+(e.status==="open"?' <span class="mu">open</span>':'')+'</td><td>'+(e.rMult!=null?sgn(e.rMult,2):"—")+'</td><td>'+esc(e.auto?"Auto 360 · "+e.auto:"manual plan")+' · '+esc(e.mode)+'</td><td>'+esc(e.exitWhy||"")+'</td></tr>';}).join("")+'</tbody></table></div>':'<div class="empty">No trades in this book yet.</div>';
   h+='<h3 class="ac-h">Where each number comes from</h3><div class="note ac-notes"><p><b>Real vs demo.</b> REAL rows exist only for orders Auto 360 placed on Delta live; TESTNET rows for orders on Delta testnet; everything else (the Trade plan button, Auto 360 in Paper mode, any data mode) is DEMO and never touched an exchange.</p>'+
     '<p><b>Prices.</b> In Live mode an open position is valued only with a fresh exchange price (age within the stale limit in Settings); otherwise it shows “not priced” and is left out of unrealised P&amp;L. Synthetic-demo and replay prices are labelled and only value DEMO rows of that mode.</p>'+
@@ -3017,8 +3350,8 @@ function renderAcct(){const el=$("v-acct");if(!el||el.hidden)return;
     '<p><b>Exchange balance</b> is shown exactly as Delta reports it and is never mixed into the book figures. Differences between them come from fees, funding, manual trades and deposits/withdrawals.</p>'+
     '<p><b>Currency.</b> Figures are in USD, as Delta and the terminal account in USD. The ₹ value uses only the rate you type above and is for display.</p></div>';
   setHTML($("ac-body"),h);}
-function acctCsv(){const {L}=acctData(acctKind);const cols=["id","auto","mode","sym","dir","qty","contracts","entry","exit","notional","costs","fundEst","netPnl","rMult","status","entryT","exitT","exitWhy","orderId","fillSrc"];
-  const csv=[cols.join(",")].concat(L.map(e=>cols.map(c=>{let v=e[c];if((c==="entryT"||c==="exitT")&&v)v=new Date(v).toISOString();return v==null?"":'"'+String(v).replace(/"/g,'""')+'"';}).join(","))).join("\n");
+function acctCsv(){const {L}=acctData(acctKind);const cols=["id","auto","mode","sym","dir","qty","contracts","entry","exit","notional","costs","fundEst","netPnl","rMult","status","entryT","exitT","entryIST","exitIST","exitWhy","orderId","fillSrc"];
+  const csv=[cols.join(",")].concat(L.map(e=>cols.map(c=>{let v=e[c];if((c==="entryT"||c==="exitT")&&v)v=new Date(v).toISOString();if(c==="entryIST")v=e.entryT?istDT(e.entryT)+" IST":"";if(c==="exitIST")v=e.exitT?istDT(e.exitT)+" IST":"";return v==null?"":'"'+String(v).replace(/"/g,'""')+'"';}).join(","))).join("\n");
   downloadText("account_"+acctKind+"_history.csv",csv,"text/csv");}
 /* ---- settings ---- */
 const SET=[
@@ -3041,17 +3374,17 @@ const SET=[
    ["macro.asof","These inputs are as of","txt"],
    ["events","Event timeline (UTC)","ta",null,'"2026-10-28 18:00 | text", "daily 08:00 | text" or "fri 08:00 | text". Dated events with a time open a no-trade window (± event window minutes).']]},
  {g:"Risk limits (enforced)",f:[["risk.capital","Trading capital (any amount, USD; also on the Account tab)","num"],["risk.riskSpot","Risk per trade, spot %","num"],["risk.riskPerp","Risk per trade, perpetual %","num"],["risk.riskOpt","Risk per trade, options % (max loss)","num"],
-   ["risk.maxDailyLossPct","Max daily loss % (UTC day)","num"],["risk.maxOpen","Max open positions","num"],["risk.maxExposurePct","Max gross exposure % of capital (100 = 1× leverage)","num"],["risk.maxTrades","Max trades per day","num"],["risk.maxPremiumPct","Max option premium outlay %","num"],["risk.highVolSize","Size when volatility is high (% of normal)","num"],["risk.maxPerSector","Max open positions per sector (correlated exposure)","num"],["risk.maxDrawdownPct","Max paper drawdown % of capital (from equity peak; blocks new trades)","num"]]},
+   ["risk.maxDailyLossPct","Max daily loss % (UTC day)","num"],["risk.maxOpen","Max open positions (0 = no limit)","num"],["risk.maxExposurePct","Max gross exposure % of capital (100 = 1× leverage)","num"],["risk.maxPosPct","Max size of one position, % of capital (100 = one trade never bigger than your capital)","num"],["risk.maxTrades","Max trades per day (0 = no limit)","num"],["risk.maxPremiumPct","Max option premium outlay %","num"],["risk.highVolSize","Size when volatility is high (% of normal)","num"],["risk.maxPerSector","Max open positions per sector (0 = no limit)","num"],["risk.maxDrawdownPct","Max paper drawdown % of capital (from equity peak; blocks new trades)","num"]]},
  {g:"Signal engine parameters",f:[["sig.orMin","Opening range from 00:00 UTC (minutes)","num"],["sig.tf","Trigger timeframe (minutes)","sel",[["5","5"],["15","15"],["30","30"]]],["sig.rsMin","Min relative strength vs BTC (%)","num"],["sig.rvMin","Min relative volume (×)","num"],
-   ["sig.rMult","Target (R multiple)","num"],["sig.minStopPct","Min stop distance %","num"],["sig.maxStopPct","Max stop distance %","num"],["sig.cutoff","No new triggers after (HH:MM UTC)","txt"],["sig.exitBy","Time exit (HH:MM UTC)","txt"],
+   ["sig.rMult","Target (R multiple)","num"],["sig.minStopPct","Min stop distance % (keep it well above the 0.22% round-trip charges)","num"],["sig.maxStopPct","Max stop distance %","num"],["sig.cutoff","No new triggers after (HH:MM UTC, or off = 24/7)","txt"],["sig.exitBy","Close all trades at (HH:MM UTC, or off = hold overnight)","txt"],
    ["sig.staleWs","Stale after, streaming (s)","num"],["sig.staleRest","Stale after, REST (s)","num"],["sig.minCov","Min basket weight priced (%)","num"],["sig.maxSkewSec","Max timestamp spread (s)","num"],["sig.maxSpreadBps","Max spread (bps)","num"],["sig.eventWin","Event no-trade window (± min)","num"],
    ["sig.breadthHi","Breadth positive at A/D ≥","num"],["sig.breadthLo","Breadth negative at A/D ≤","num"],["sig.volLo","Volatility low below (annualised %)","num"],["sig.volHi","Volatility high above (annualised %)","num"]]},
  {g:"360° scanner (v5 + v6 entry gates)",f:[["sig.strat","Strategy","sel",[["scan","360° scanner (5m profit-tuned, 3-stage ratchet)"],["donchian","4h Donchian trend breakout (55-bar CXVAL engine)"],["orb","Opening-range breakout (v4)"]],"The scanner scores every coin on each completed 1-minute bar and runs the Auto 360 tab. The breakout strategy is the v4 engine, unchanged."],
    ["sig.scanMin","Entry score threshold (1–100)","num",null,"Enter when |score| reaches this. Higher = fewer, stronger signals."],["sig.scanLook","Momentum lookback (1-minute bars)","num"],
    ["sig.atrK","Initial stop (× 1-minute ATR, kept inside the stop band)","num"],["sig.atrN","ATR length (bars)","num"],
    ["sig.lockMult","Charges lock after a move of (× round-trip charges)","num",null,"At 2: once price moves twice the charges in your favour, the stop moves to entry + charges."],["sig.lockBuf","Lock buffer above charges (%)","num"],
-   ["sig.giveBack","Trailing: give back at most (% of peak gain)","num"],["sig.fadeEma","Fade exit: close crosses this EMA after the lock (bars, 0 = off)","num"],
-   ["sig.timeStop","Time stop if the lock is not reached (minutes, 0 = off)","num"],["sig.maxHold","Max holding time (minutes, 0 = off)","num"],["sig.cooldown","Re-entry cooldown per coin (minutes)","num"],
+   ["sig.giveBack","Trailing: give back at most (% of peak gain)","num"],["sig.takeProfit","Take profit: book the trade at this gain, % from entry (0 = off)","num"],["sig.fadeEma","Fade exit: close crosses this EMA after the lock (bars, 0 = off)","num"],
+   ["sig.timeStop","Time stop if the lock is not reached (minutes, 0 = off)","num"],["sig.maxHold","Max holding time (minutes, 0 = off)","num"],["sig.cooldown","Re-entry cooldown per coin (minutes)","num"],["sig.reCool","Pause after a trade on a coin closes, before trading it again (minutes, 0 = off)","num"],
    ["sig.lossCool","Pause after this many losses in a row (0 = off)","num"],["sig.coolMin","Pause length (minutes)","num"],
    ["sig.moodTh","Mood points needed to trade (1–3)","num",null,"Mood = BTC vs VWAP + BTC 60-min direction + breadth, each ±1. Crowded funding adds one point to the crowded side."],
    ["sig.moodBrHi","Breadth bullish at ≥ % of coins above VWAP","num"],["sig.moodBrLo","Breadth bearish at ≤ %","num"],["sig.volPause","Pause when BTC 5-min range ≥ × normal (0 = off)","num"],
@@ -3062,7 +3395,7 @@ const SET=[
    ["sig.liqSafety","Stop + charges must fit within this % of the liquidation distance","num",null,"v6. Liquidation ≈ 100 ÷ leverage − maintenance margin (isolated margin)."],["sig.mmrPct","Maintenance margin % (Delta: 0.25 BTC/ETH, 0.5 alts)","num"],
    ["sig.fundWin","No new paying-side entries this many minutes before funding (0 = off)","num"],["sig.fundMin","…only when |funding| ≥ (fraction per 8h)","num"],
    ["sig.maxPerCoinDay","Max entries per coin per UTC day (0 = off)","num",null,"v6 overtrading cap, on top of Max trades per day."],
-   ["sig.wMom","Weight: momentum","num"],["sig.wVol","Weight: volume spike","num"],["sig.wFlow","Weight: taker flow","num"],["sig.wBook","Weight: order-book imbalance","num"],["sig.wBrk","Weight: breakout / VWAP","num"],["sig.wFund","Weight: funding (contrarian)","num"]]},
+   ["sig.wMom","Weight: momentum","num"],["sig.wVol","Weight: volume spike","num"],["sig.wFlow","Weight: taker flow","num"],["sig.wBook","Weight: order-book imbalance","num"],["sig.wBrk","Weight: breakout / VWAP","num"],["sig.wFund","Weight: funding (contrarian)","num"],["sig.wTrend","Weight: 4h trend (last 4 hours vs normal noise)","num"],["sig.chopMax","Skip choppy markets: max Choppiness Index (0 = off, 61.8 = classic choppy level)","num"]]},
  {g:"Auto-trading (v5; real money locked in v6)",f:[["exec.venue","Execution venue","sel",[["paper","Paper (no orders)"],["testnet","Delta testnet (test money)"],["live","Delta LIVE (real money) · locked in v6"]],"Start and stop on the Auto 360 tab. Real money is locked in this build until a strategy passes the real-data out-of-sample checks."],
    ["exec.helper","Trade helper URL","txt",null,"Run crypto_trade_helper.py --trade --testnet (or --live) and enter http://127.0.0.1:8788. Only your own computer is accepted."],
    ["exec.maxContracts","Max contracts per order (hard cap)","num"],["exec.leverage","Leverage to set per coin (×)","num"],["exec.setLev","Set leverage through the API before the first order on a coin","sel",[["true","Yes"],["false","No, I set it on Delta myself"]]],
@@ -3098,9 +3431,9 @@ function renderSettings(){const el=$("v-set");
   $("btn-acct-cap").onclick=()=>{const m=$("acct-msg");if(btActive){m.className="msg dn";m.textContent="A backtest is running: settings are locked until it finishes.";return;}const r=account&&account.rows.find(x=>/^(USDT|USD)$/i.test(x.asset));if(!r){m.className="msg dn";m.textContent="Fetch balances first (needs a USDT or USD balance).";return;}
     cfg.risk.capital=Math.floor(r.free+r.locked);saveCfg();renderSettings();$("acct-msg").className="msg up";$("acct-msg").textContent="Trading capital set to "+usd(cfg.risk.capital)+" from the exchange balance.";dirty.all=true;};
   $("btn-defaults").onclick=()=>{if(btActive){$("set-msg").textContent="A backtest is running: settings are locked until it finishes.";return;}const keep={};cfg=JSON.parse(JSON.stringify(DEF));saveCfg();buildUniverse();buildNet();fillSymSelect();renderSettings();$("set-msg").textContent="Defaults restored and saved.";};}
-const RANGES=[["risk.capital",1,1e12],["risk.riskSpot",0.01,10],["risk.riskPerp",0.01,10],["risk.riskOpt",0.01,10],["risk.maxDailyLossPct",0.1,50],["risk.maxOpen",1,50,1],["risk.maxExposurePct",1,500],["risk.maxTrades",1,200,1],
+const RANGES=[["risk.capital",1,1e12],["risk.riskSpot",0.01,10],["risk.riskPerp",0.01,10],["risk.riskOpt",0.01,10],["risk.maxDailyLossPct",0.1,50],["risk.maxOpen",0,500,1],["risk.maxExposurePct",1,500],["risk.maxPosPct",1,500],["risk.maxTrades",0,10000,1],
   ["risk.maxPremiumPct",0.1,100],["risk.highVolSize",1,100],["risk.maxPerSector",0,50,1],["risk.maxDrawdownPct",0,100],["sig.orMin",1,720,1],["sig.rMult",0.1,20],["sig.minStopPct",0,20],["sig.maxStopPct",0.01,50],
-  ["sig.staleWs",1,3600],["sig.scanMin",1,100],["sig.scanLook",1,30,1],["sig.atrK",0.1,20],["sig.atrN",2,200,1],["sig.lockMult",0,50],["sig.lockBuf",0,5],["sig.giveBack",0,100],["sig.fadeEma",0,200,1],["sig.timeStop",0,1440],["sig.maxHold",0,1440],["sig.cooldown",0,1440],["sig.lossCool",0,20,1],["sig.coolMin",0,1440],["sig.moodTh",1,3,1],["sig.moodBrHi",50,100],["sig.moodBrLo",0,50],["sig.volPause",0,50],["sig.minQv",0,1e13],["sig.wMom",0,100],["sig.wVol",0,100],["sig.wFlow",0,100],["sig.wBook",0,100],["sig.wBrk",0,100],["sig.wFund",0,100],["sig.chaseZ",0,20],["sig.edgeMult",0,50],["sig.liqSafety",1,100],["sig.mmrPct",0,50],["sig.fundWin",0,120],["sig.fundMin",0,0.01],["sig.maxPerCoinDay",0,200,1],["exec.maxContracts",1,10000,1],["exec.leverage",1,100],["exec.maxOrdersDay",1,1000,1],["exec.maxErr",1,100,1],["sig.staleRest",1,86400],["sig.minCov",0,100],["sig.maxSkewSec",0,86400],["sig.maxSpreadBps",0,10000],["sig.eventWin",0,240],["cost.spotBps",0,1000],["cost.perpBps",0,1000],["cost.fundBps",-1000,1000],["cost.gst",0,100],["cost.slipBps",0,1000],
+  ["sig.staleWs",1,3600],["sig.scanMin",1,100],["sig.scanLook",1,30,1],["sig.atrK",0.1,20],["sig.atrN",2,200,1],["sig.lockMult",0,50],["sig.lockBuf",0,5],["sig.giveBack",0,100],["sig.takeProfit",0,50],["sig.fadeEma",0,200,1],["sig.timeStop",0,1440],["sig.maxHold",0,1440],["sig.cooldown",0,1440],["sig.reCool",0,1440],["sig.lossCool",0,20,1],["sig.coolMin",0,1440],["sig.moodTh",1,3,1],["sig.moodBrHi",50,100],["sig.moodBrLo",0,50],["sig.volPause",0,50],["sig.minQv",0,1e13],["sig.wMom",0,100],["sig.wVol",0,100],["sig.wFlow",0,100],["sig.wBook",0,100],["sig.wBrk",0,100],["sig.wFund",0,100],["sig.wTrend",0,100],["sig.chopMax",0,100],["sig.chaseZ",0,20],["sig.edgeMult",0,50],["sig.liqSafety",1,100],["sig.mmrPct",0,50],["sig.fundWin",0,120],["sig.fundMin",0,0.01],["sig.maxPerCoinDay",0,200,1],["exec.maxContracts",1,10000,1],["exec.leverage",1,100],["exec.maxOrdersDay",1,1000,1],["exec.maxErr",1,100,1],["sig.staleRest",1,86400],["sig.minCov",0,100],["sig.maxSkewSec",0,86400],["sig.maxSpreadBps",0,10000],["sig.eventWin",0,240],["cost.spotBps",0,1000],["cost.perpBps",0,1000],["cost.fundBps",-1000,1000],["cost.gst",0,100],["cost.slipBps",0,1000],
   ["opt.ctBTC",1e-6,1e6],["opt.ctETH",1e-6,1e6],["opt.maxChainAge",1,86400],["opt.maxSpreadPct",0,100],["opt.r",-5,50],["opt.q",0,50],["opt.modelIv",0,300]]; /* v4: out-of-range values are refused, not saved */
 function readSettings(){const m=$("set-msg")||{};const nv={};if(btActive){m.textContent="A backtest is running: settings are locked until it finishes.";m.className="msg dn";return false;}
   if(AUTO.on){m.textContent="The bot is running: stop it on the Auto 360 tab before changing settings.";m.className="msg dn";return false;}
@@ -3113,7 +3446,7 @@ function readSettings(){const m=$("set-msg")||{};const nv={};if(btActive){m.text
   if(nv.acctProxy&&!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(nv.acctProxy)){m.textContent="Local helper URL must be http://127.0.0.1:PORT";m.className="msg dn";return false;}
   for(const k of ["binRest","binFut","deltaRest","deribit"])if(!/^https:\/\//.test(nv[k])){m.textContent=k+" must start with https://";m.className="msg dn";return false;}
   for(const k of ["binWs","deltaWs"])if(!/^wss:\/\//.test(nv[k])){m.textContent=k+" must start with wss://";m.className="msg dn";return false;}
-  if(toMin(nv["sig.cutoff"])==null||toMin(nv["sig.exitBy"])==null||toMin(nv["opt.expUtc"])==null){m.textContent="Times must be HH:MM.";m.className="msg dn";return false;}
+  if((toMin(nv["sig.cutoff"])==null&&!isOff(nv["sig.cutoff"]))||(toMin(nv["sig.exitBy"])==null&&!isOff(nv["sig.exitBy"]))||toMin(nv["opt.expUtc"])==null){m.textContent="Times must be HH:MM.";m.className="msg dn";return false;}
   if(!(nv["risk.capital"]>0)){m.textContent="Trading capital must be positive.";m.className="msg dn";return false;}
   if(nv["opt.chainUrl"]&&!safeUrl(nv["opt.chainUrl"])){m.textContent="opt.chainUrl: use an https:// URL (http only for localhost).";m.className="msg dn";return false;}
   const bad=RANGES.find(([k,a,b,int])=>nv[k]!=null&&(!(nv[k]>=a&&nv[k]<=b)||int&&nv[k]!==Math.floor(nv[k])));
@@ -3168,7 +3501,10 @@ function openClose(id){const e=journal.find(x=>x.id===id);if(!e)return;const px=
       const S1=spotOf(e.ul)||e.S0||0,r=optCloseCalcC(e,xs,e.S0||S1,S1);gross=r.gross;cost=r.cost;e.exitLegs=xs;e.exit=null;}
     else{const x=parseFloat($("cl-px").value);if(!(x>0))return;e.exit=x;gross=(x-e.entry)*e.dir*e.qty;const bv=(e.dir>0?e.entry:x)*e.qty,sv=(e.dir>0?x:e.entry)*e.qty;const fund=fundEst(e,ts);cost=costs(e.type,bv,sv).total+fund;e.fundEst=fund;}
     e.netPnl=gross-cost;e.costs=cost;e.rMult=e.riskAmt?e.netPnl/e.riskAmt:null;e.exitWhy=why;e.exitT=ts;e.exitDay=ut(ts).day;e.status="closed";store.set("journal",journal);
-    pushTape({t:ts,sym:e.sym,kind:"risk",txt:"Closed paper position: net "+usdS(e.netPnl,2)+(e.rMult!=null?" ("+sgn(e.rMult,2)+"R)":"")});closeModal();dirty.all=true;};}
+    pushTape({t:ts,sym:e.sym,kind:"risk",txt:"Closed paper position: net "+usdS(e.netPnl,2)+(e.rMult!=null?" ("+sgn(e.rMult,2)+"R)":"")});
+    /* v7.2: a bot position closed by hand also ends the bot's own trade, so it no longer shows as open or blocks a new signal on that coin */
+    const bt=Object.values(scanOpen).find(t=>t.jid===e.id);if(bt){bt.state=EXIT_LBL.manual;bt.exitPx=e.exit;bt.exitWhy="manual";bt.reason="closed by hand at "+fmt(e.exit)+" "+tstr(ts)+" UTC";delete scanOpen[bt.sym];donSave();botLog("CLOSED BY HAND "+e.sym+" · net "+usdS(e.netPnl,2));}
+    closeModal();dirty.all=true;};}
 
 /* ---------- 10b. market-flow network ----------
    Two rotating spheres: large caps around BTC (left: Majors, Layer 1, Payments) and alt themes around the ALT basket (right: Layer 2, DeFi, Meme, AI).
@@ -3262,7 +3598,7 @@ function renderNetMeta(){const now0=Date.now();if(now0-NET.corrAt>30000||dirty.c
 
 /* ---------- 11. wiring ---------- */
 function flush(){if(btActive){dirty.all=true;return;} /* v4: never render a backtest's internal state as if it were the terminal's */const t0=performance.now();regCache.t=-1;CTX=ctxNow();const cm=clockMin();V={};Object.keys(inst).forEach(s=>V[s]=stockView(s,CTX.ix,CTX.sc,cm));CTX.health=health();
-  renderStrip();renderBanner();renderRisk();renderIndex();renderPx();renderRegime();renderRank();renderTape();renderNetMeta();
+  renderStrip();renderBanner();renderRisk();renderIndex();renderPx();renderRegime();renderRank();renderTape();renderNetMeta();try{renderScoreFlow();}catch(e){const b=$("sf-body");if(b)b.textContent="Score flow error: "+e.message;}
   if(dirty.opt||dirty.all||chain)renderOpt();renderFooter();dirty.data=dirty.all=dirty.tape=dirty.opt=false;renderMs=performance.now()-t0;}
 let lastFull=0,lastQuant=0;
 function loop(){const t=Date.now();setText($("clock"),tstr(now())+((mode==="sim"||mode==="replay")?" "+mode:""));
@@ -3329,7 +3665,11 @@ $("osrc").addEventListener("change",()=>{if($("osrc").value==="none"){chain=null
 $("owidth").addEventListener("change",()=>{dirty.opt=true;flush();});
 const netCv=$("net");netCv.addEventListener("mousemove",ev=>{const n=netHit(ev);if(n!==NET.hover){NET.hover=n;NET.need=true;}netTip(n,ev);netCv.style.cursor=n?"pointer":"crosshair";});
 netCv.addEventListener("mouseleave",()=>{NET.hover=null;netTip(null);});
-netCv.addEventListener("click",ev=>{const n=netHit(ev);if(!n)return;if(n.kind==="stk")pick(n.id);else if(n.kind==="sec"){const s=$("nf-sec");s.value=s.value===n.sec?"all":n.sec;NET.need=true;dirty.all=true;flush();}else{ixSel=n.ix;dirty.all=true;flush();}});
+/* v7.2: a coin (or the BITCOIN hub) opens its score flow; scroll there when it is off screen */
+function sfReveal(){const p=$("pSF");if(!p)return;const r=p.getBoundingClientRect();if(r.top>window.innerHeight-80||r.bottom<0)setTimeout(()=>p.scrollIntoView({block:"start"}),50);}
+netCv.addEventListener("click",ev=>{const n=netHit(ev);if(!n)return;if(n.kind==="stk"){pick(n.id);sfReveal();}else if(n.kind==="sec"){const s=$("nf-sec");s.value=s.value===n.sec?"all":n.sec;NET.need=true;dirty.all=true;flush();}else{ixSel=n.ix;if(n.ix==="BTC"&&inst.BTC){pick("BTC");sfReveal();}else{dirty.all=true;flush();}}});
+$("sf-sym").addEventListener("change",e=>pick(e.target.value));
+$("sf-eng").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;sfEng=b.dataset.v;store.set("sfEng",sfEng);dirty.all=true;flush();});
 async function loadDataset(){const m=$("ds-msg");m.className="msg";m.textContent="Parsing…";try{const f=$("ds-file").files[0];const txt=f?await f.text():$("ds-paste").value;dataset=parseDataset(txt);dataset.src=f?"file "+f.name:"pasted text";renderValidation();const m2=$("ds-msg");m2.className="msg up";m2.textContent="Loaded "+dataset.n+" bars"+(dataset.unknown.length?" · ignored "+dataset.unknown.length+" symbols not in your universe":"")+".";}
   catch(e){m.className="msg dn";m.textContent=e.message;}}
 function exportJournal(){const cols=["id","mode","type","sym","dir","qty","lot","entry","stop","target","exit","netPnl","rMult","costs","status","entryDay","rationale","inval","exitWhy","signalId"];
@@ -3350,7 +3690,7 @@ function mobWsProbe(u){return new Promise(res=>{let w,done=false;const fin=v=>{i
 const MOB_SRC={dlt:{ex:"delta",name:"Delta Exchange India",rest:"https://api.india.delta.exchange",ws:"wss://socket.india.delta.exchange",probe:"/v2/tickers/BTCUSD",wsProbe:"wss://socket.india.delta.exchange"},
   bin:{ex:"binance",name:"Binance",rest:"https://api.binance.com",ws:"wss://stream.binance.com:9443",probe:"/api/v3/time",wsProbe:"wss://stream.binance.com:9443/ws/btcusdt@bookTicker"},
   binv:{ex:"binance",name:"Binance mirror",rest:"https://data-api.binance.vision",ws:"wss://data-stream.binance.vision",probe:"/api/v3/time",wsProbe:"wss://data-stream.binance.vision/ws/btcusdt@bookTicker"}};
-let mobBusy=false;const MOB_VER="m1.6";
+let mobBusy=false;const MOB_VER="m1.7";
 async function mobConnect(){if(mobBusy||mode!=="live"||btActive)return;mobBusy=true;
   const say=t=>{const e=$("mob-src");if(e)e.textContent=t;},diag=[];const showDiag=()=>{const e=$("mob-diag");if(e)e.textContent=diag.join("\n")+"\napp "+MOB_VER;};
   try{say("Finding a live price source…");let pick=null,restOk=false;
@@ -3372,6 +3712,9 @@ async function mobConnect(){if(mobBusy||mode!=="live"||btActive)return;mobBusy=t
     if(!feedState.connected&&!ws)connectFeed();
   }finally{mobBusy=false;dirty.all=true;showDiag();}}
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&mode==="live"&&!feedState.connected)mobConnect();});
+/* v7.2: a paper bot that was running when the page was reloaded (or the phone closed the app) starts again by itself */
+setTimeout(()=>{const r=store.get("autoRun",null);if(!r||r.venue!=="paper"||AUTO.on||mode!=="live"||cfg.exec.venue!=="paper")return;
+  if(r.strat&&r.strat!==cfg.sig.strat){store.set("autoRun",null);return;}botLog("RESUMED after reload · paper · "+(isDon()?"M16":"360 score"));startAuto();},6000);
 setTimeout(()=>{if(mode==="live")mobConnect();},700);
 (function(){const b=document.getElementById("mob-reconnect");if(b)b.addEventListener("click",()=>{if(mode!=="live")setMode("live");closeFeed();mobConnect();});
   $("mode").addEventListener("change",()=>{if($("mode").value==="live")setTimeout(mobConnect,300);});})();
@@ -3394,8 +3737,8 @@ let mobResetArm=0;
 function mobResetPaper(){const m=$("au-msg");const say=(t,c)=>{if(m){m.className="msg "+(c||"");m.textContent=t;}};
   if(Date.now()-mobResetArm>5000){mobResetArm=Date.now();say("Tap Reset paper again within 5 s to clear all paper trades, P&L, the daily loss stop and the drawdown peak.","dn");return;}
   mobResetArm=0;stopAuto("paper reset");
-  for(const k in scanOpen)delete scanOpen[k];for(const k in scanCnt)delete scanCnt[k];for(const k in AUTO.pos)delete AUTO.pos[k];
-  AUTO.log.length=0;AUTO.errs=0;AUTO.orders=0;AUTO.stopWhy=null;AUTO.backoffUntil=0;AUTO.hFail=0;
+  for(const k in scanOpen)delete scanOpen[k];for(const k in scanCnt)delete scanCnt[k];for(const k in AUTO.pos)delete AUTO.pos[k];donSave();
+  AUTO.log.length=0;store.set("botLog",[]);AUTO.errs=0;AUTO.orders=0;AUTO.stopWhy=null;AUTO.backoffUntil=0;AUTO.hFail=0;
   journal.splice(0,journal.length);store.set("journal",journal);hwm={};breach={};store.set("hwm",hwm);store.set("breach",breach);
   dirty.all=true;try{renderAuto();}catch(e){}flush();say("Paper book reset: no trades, P&L 0, loss limit cleared. Tap Start to begin again.","up");}
 
